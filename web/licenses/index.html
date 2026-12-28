@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PQ Studio · 第三方许可与编解码器源码</title>
+<link rel="icon" href="../mark.svg">
+<style>
+  :root{color-scheme:dark}
+  body{background:#101113;color:#c1c6cc;font:16px/1.75 system-ui,"Microsoft YaHei UI",sans-serif;margin:0}
+  main{max-width:720px;margin:auto;padding:clamp(24px,6vw,72px) 22px}
+  h1,h2{color:#f3f5f6;line-height:1.4}
+  h1{font-size:clamp(25px,4vw,34px);letter-spacing:-.02em;margin:28px 0 12px}
+  h2{font-size:19px;margin:30px 0 8px;border-top:1px solid #2d3034;padding-top:24px}
+  a{color:#c5f47b;text-underline-offset:4px}
+  p{margin:8px 0}
+  code{font: .92em Consolas,monospace;overflow-wrap:anywhere}
+  .download{display:inline-block;padding:10px 18px;margin:14px 12px 8px 0;background:#c5f47b;color:#101113;border-radius:8px;text-decoration:none;font-weight:600}
+  small{font-size:14px;color:#a0a6ae}
+</style>
+<main>
+  <a href="../../index.html">← 返回 PQ Studio</a>
+  <h1>第三方许可与编解码器源码</h1>
+  <p>转换器在本地使用两个独立的 WebAssembly 模块处理 HEVC。源码包包含编解码器的构建源码、适配器、编译参数和重建脚本。</p>
+  <a class="download" href="codec-sources.tar.gz" download>下载编解码器源码</a>
+  <small>tar.gz · 不含编译器</small>
+
+  <h2>libde265 · 解码</h2>
+  <p><code>decode.js</code> 使用 libde265，适用 GNU LGPL 3.0 或更新版本。可下载源码，修改库，重新链接并替换这个模块。</p>
+  <p><a href="libde265.txt">LGPL 与 GPL 全文</a> · <a href="https://github.com/strukturag/libde265/tree/4fb298ec1af0686211dc2def73f4f41c2ce19ce5">上游版本 4fb298e</a></p>
+
+  <h2>Kvazaar · 编码</h2>
+  <p><code>encode.js</code> 使用 Kvazaar 的 10 位编码器，适用 BSD 3-Clause 许可。</p>
+  <p><a href="kvazaar.txt">许可与贡献者声明</a> · <a href="https://github.com/ultravideo/kvazaar/tree/e5f407fb94639e54ad9be62013d692dd0445fbbf">上游版本 e5f407f</a></p>
+
+  <h2>编译工具与运行时</h2>
+  <p>两个模块使用 Emscripten 4.0.23 编译。<a href="runtime.txt">运行时声明</a>收录了 Emscripten、musl 和 LLVM 运行库的许可说明。</p>
+
+  <h2>重新构建</h2>
+  <p>解压后进入 <code>codec-rebuild</code>，准备 Python 3.10 或更新版本，并<a href="https://emscripten.org/docs/getting_started/downloads.html">安装和激活 Emscripten</a> 4.0.23。运行 <code>python rebuild.py --only decode</code> 重建解码器，或将 <code>decode</code> 换成 <code>encode</code> 重建编码器。</p>
+  <p>用生成的 <code>web/decode.js</code> 或 <code>web/encode.js</code> 替换本地站点的同名文件，再刷新页面。</p>
+</main>
+</html>
