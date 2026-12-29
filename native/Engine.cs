@@ -14,6 +14,7 @@ internal sealed class Request {
     public int index, width, height, tw, th, orientation, chroma, type, mode;
     public int lanes, provider, preset=1, bits=10;
     public bool full, preview, output, rawOrientation;
+    public double shadowPower;
     public string lut;
     public byte[] table;
 }
@@ -31,8 +32,8 @@ internal sealed class Engine {
     [DllImport(Dll, CharSet=CharSet.Unicode, ExactSpelling=true)] static extern int PQProvider(int index, StringBuilder name, int chars);
     [DllImport(Dll)] static extern int PQEncodeTile(ushort[] src, int w, int h, int chroma, int mode,
         [Out] byte[] dst, int cap, int quality, int provider, int bits);
-    [DllImport(Dll)] static extern void PQTransform(ushort[] raw, int tw, int th, int chroma, int full,
-        int width, int height, int orientation, int x0, int y0, int type, byte[] lut, [In,Out] ushort[] rgb);
+    [DllImport(Dll)] static extern void PQTransformEx(ushort[] raw, int tw, int th, int chroma, int full,
+        int width, int height, int orientation, int x0, int y0, int type, byte[] lut, [In,Out] ushort[] rgb, double shadowPower);
     [DllImport(Dll)] static extern void PQAnalyze(ushort[] rgb, int w, int h, int scale, int y0, int y1,
         [In,Out] byte[] rgba, [Out] int[] bins);
     [DllImport(Dll)] static extern void PQPack(ushort[] rgb, int w, int h, int x0, int y0, int tw, int th,
@@ -260,8 +261,8 @@ internal sealed class Engine {
             var data = r.type==9 ? null : r.table ?? Convert.FromBase64String(r.lut);
             Require(r.type==9 || data.Length==49244);
             var m=image;
-            For(tiles.Length,Workers(r.lanes),i=>PQTransform(tiles[i],m.tw,m.th,m.chroma,m.full?1:0,
-                m.width,m.height,m.orientation,(i%columns)*m.tw,(i/columns)*m.th,r.type==9?0:r.type,data,rgb));
+            For(tiles.Length,Workers(r.lanes),i=>PQTransformEx(tiles[i],m.tw,m.th,m.chroma,m.full?1:0,
+                m.width,m.height,m.orientation,(i%columns)*m.tw,(i/columns)*m.th,r.type==9?0:r.type,data,rgb,r.shadowPower));
         }
         token.ThrowIfCancellationRequested();
         if (r.output) output=rgb;

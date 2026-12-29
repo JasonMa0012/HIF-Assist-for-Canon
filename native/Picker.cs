@@ -8,6 +8,7 @@ using System.Windows.Forms;
 // disabled rows remain readable and expose the reason to assistive technology.
 internal sealed class Picker : ActionButton {
     internal Func<int,string> Reason;
+    internal Func<int,string> Description;
     internal Func<int,Glyph> RowIcon;
     internal event EventHandler SelectedIndexChanged;
     int selectedIndex=-1;
@@ -79,7 +80,7 @@ internal sealed class Picker : ActionButton {
         for(int i=0;i<items.Length;i++) {
             int index=i;
             menu.AddRow(items[i],Reason?.Invoke(i),i==selectedIndex,RowIcon?.Invoke(i)??Glyph.None,
-                        ()=>TrySelect(index));
+                        ()=>TrySelect(index),Description?.Invoke(i));
         }
         menu.Prepare();
         return menu;
@@ -124,8 +125,8 @@ internal sealed class ChoiceMenu : ContextMenuStrip,IMessageFilter {
         AutoSize=false;
     }
 
-    internal void AddRow(string name,string reason,bool current,Glyph symbol,Action action) {
-        var row=new Row(this,name,reason,current,symbol);
+    internal void AddRow(string name,string reason,bool current,Glyph symbol,Action action,string description=null) {
+        var row=new Row(this,name,reason,current,symbol,description);
         row.Click+=(s,e)=>{if(row.Enabled)action();};
         Items.Add(row);
     }
@@ -134,16 +135,16 @@ internal sealed class ChoiceMenu : ContextMenuStrip,IMessageFilter {
         int w=Math.Max(anchor.Width,U(160));
         foreach(Row row in Items) {
             int content=Ink.Width(row.Text,Font);
-            if(row.Reason!=null)content=Math.Max(content,Ink.Width(row.Reason,detail));
+            if(row.Detail!=null)content=Math.Max(content,Ink.Width(row.Detail,detail));
             w=Math.Max(w,content+U(row.Symbol==Glyph.None?55:80));
         }
         w=Math.Min(Math.Min(U(500),screen.Width-U(20)),w);
         int h=Padding.Vertical;
         foreach(Row row in Items) {
             int extra=0;
-            if(row.Reason!=null) {
+            if(row.Detail!=null) {
                 var area=new Size(w-U(row.Symbol==Glyph.None?52:76),int.MaxValue);
-                extra=TextRenderer.MeasureText(row.Reason,detail,area,Row.Wrap).Height+U(3);
+                extra=TextRenderer.MeasureText(row.Detail,detail,area,Row.Wrap).Height+U(3);
             }
             row.Size=new Size(w-Padding.Horizontal,U(33)+extra);
             h+=row.Height;
@@ -226,16 +227,16 @@ internal sealed class ChoiceMenu : ContextMenuStrip,IMessageFilter {
     }
     internal sealed class Row : ToolStripMenuItem {
         internal const TextFormatFlags Wrap=TextFormatFlags.WordBreak|TextFormatFlags.NoPrefix|TextFormatFlags.NoPadding;
-        internal readonly string Reason;
+        internal readonly string Detail;
         internal readonly bool Current;
         internal readonly Glyph Symbol;
         readonly ChoiceMenu menu;
         int U(int n)=>menu.U(n);
-        internal Row(ChoiceMenu menu,string text,string reason,bool current,Glyph symbol) {
-            this.menu=menu;Reason=reason;Current=current;Symbol=symbol;
+        internal Row(ChoiceMenu menu,string text,string reason,bool current,Glyph symbol,string description) {
+            this.menu=menu;Detail=reason??description;Current=current;Symbol=symbol;
             AutoSize=false;Margin=Padding.Empty;Padding=Padding.Empty;
             Enabled=reason==null;Text=text;AccessibleName=text;
-            AccessibleDescription=reason;
+            AccessibleDescription=Detail;
         }
         protected override void OnPaint(PaintEventArgs e) {
             var g=e.Graphics;
@@ -251,9 +252,9 @@ internal sealed class ChoiceMenu : ContextMenuStrip,IMessageFilter {
             }
             Ink.Label(g,Text,menu.Font,new Rectangle(x,0,Width-x-U(30),line),fg);
             if(Current&&Enabled)Glyphs.Draw(g,Glyph.Check,new Rectangle(Width-U(26),(line-d)/2,d,d),Ink.Pink);
-            if(Reason!=null) {
+            if(Detail!=null) {
                 var rect=new Rectangle(x,U(27),Width-x-U(26),Height-U(28));
-                TextRenderer.DrawText(g,Reason,menu.detail,rect,Ink.Muted,Wrap);
+                TextRenderer.DrawText(g,Detail,menu.detail,rect,Ink.Muted,Wrap);
             }
         }
     }

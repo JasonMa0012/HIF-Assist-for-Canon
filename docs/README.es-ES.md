@@ -2,11 +2,13 @@
 
 # HIF Assist for Canon
 
-Convierte a SDR las fotos **HEIF HDR PQ** (`.HIF`) capturadas con una cámara Canon. En el modo predeterminado **Por cámara**, los colores resultantes coinciden con los que ves al activar la **ayuda de visualización HDR** de la cámara.
+Convierte a SDR las fotos **HEIF HDR PQ** (`.HIF`) capturadas con una cámara Canon tomando como referencia los colores de la **ayuda de visualización HDR** de la cámara.
+
+**Algoritmo** usa el modo **Optimizado** de forma predeterminada para mejorar la gradación de las sombras. Elige **Exacto** para reproducir los cálculos de Canon. El ajuste se aplica a las curvas Canon en la vista previa y en las exportaciones individuales y por lotes.
 
 > Para comparar colores, ajusta el brillo de la pantalla de la cámara al **nivel medio predeterminado**.
 
-**[Descargar para Windows x64 · v0.1.2](https://github.com/JasonMa0012/HIF-Assist-for-Canon/releases/download/v0.1.2/HIF-Assist-for-Canon-v0.1.2-win-x64.zip)**
+**[Descargar para Windows x64 · v0.1.3](https://github.com/JasonMa0012/HIF-Assist-for-Canon/releases/download/v0.1.3/HIF-Assist-for-Canon-v0.1.3-win-x64.zip)**
 
 Windows 10 (2004+) / 11 · .NET Framework 4.8+
 

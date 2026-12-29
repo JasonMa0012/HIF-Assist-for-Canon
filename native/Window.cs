@@ -27,7 +27,7 @@ internal sealed partial class Studio : Form {
     readonly Dictionary<Control,Label> fields=new Dictionary<Control,Label>();
     readonly List<Font> fonts=new List<Font>();
     readonly string prefs=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),AppName,"native-preferences.txt");
-    Picker lang,theme,camera,type,peak,fileFormat,depth,chroma,encoder,preset,parallel,destination,left,right;
+    Picker lang,theme,camera,type,peak,algorithm,fileFormat,depth,chroma,encoder,preset,parallel,destination,left,right;
     ActionButton guide,codecGuide,reset,auto,manual,choose,folder,insert,run,clear,other,more,
                  before,after,compare,expand,pause,stop,chooseDir;
     Label brand,subtitle,assistMatch,brightnessTip,hero,intro,heading,hint,outputHeader,example,status,title,resolution;
@@ -85,12 +85,14 @@ internal sealed partial class Studio : Form {
         options.AutoScroll=true;
         logo=Add(top,new PictureBox{Image=Icon.ToBitmap(),SizeMode=PictureBoxSizeMode.Zoom});
         brand=TextLine(top,AppName);subtitle=TextLine(top);
-        assistMatch=TextLine(top,"默认转换效果与佳能机内「HDR 查看助手」一致",true);
+        assistMatch=TextLine(top,"色彩以佳能机内「HDR 查看助手」为参考",true);
         brightnessTip=TextLine(top,"对比颜色时，请将相机屏幕亮度设为默认的中间值。",true);
         lang=Pick(top,null,false); theme=Pick(top,null,false); guide=Btn(top,"使用说明",Glyph.Help,false,false);
         heading=TextLine(settings,"转换设置");reset=Btn(settings,"重置",Glyph.Reset);
         auto=Btn(options,"按机型",Glyph.Camera);manual=Btn(options,"手动",Glyph.Sliders);
         camera=Pick(options,"佳能机型");type=Pick(options,"色彩转换");peak=Pick(options,"峰值码值");
+        algorithm=Pick(options,"算法");
+        algorithm.Description=i=>T(i==0?"保留佳能原厂色彩，提升暗部精度":"严格复现佳能原厂计算结果");
         hint=TextLine(options); Add(options,curvePlot);
         outputHeader=TextLine(options,"输出设置");
         codecGuide=Btn(options,"编码器安装指南",Glyph.Help,false,false);
@@ -191,6 +193,7 @@ internal sealed partial class Studio : Form {
         FormatChoices();
         Choices(destination,new[]{T("源文件夹"),T("指定文件夹")},destination.SelectedIndex);
         Choices(type,new[]{"Type 3","Type 1","Type 2","Windows · Direct2D",T("Windows · 资源管理器")},type.SelectedIndex);
+        Choices(algorithm,new[]{T("已优化"),T("准确")},algorithm.SelectedIndex);
         SetPeaks(peak.SelectedItem==null?721:int.Parse(peak.Text));
         DeviceNames();
         var list=new[]{T("原始 PQ"),T("当前输出")}.Concat(
@@ -221,7 +224,7 @@ internal sealed partial class Studio : Form {
         assistMatch.ForeColor=Ink.Pink;
         stage.BackColor=settings.BackColor=options.BackColor=queue.BackColor=Ink.Panel;
         queue.ForeColor=Ink.Text;
-        foreach(var b in new[]{lang,theme,camera,type,peak,fileFormat,depth,chroma,encoder,preset,parallel,destination,left,right}) {
+        foreach(var b in new[]{lang,theme,camera,type,peak,algorithm,fileFormat,depth,chroma,encoder,preset,parallel,destination,left,right}) {
             b.ForeColor=Ink.Text;
         }
         template.BackColor=Ink.Field;template.ForeColor=Ink.Text;
@@ -266,7 +269,8 @@ internal sealed partial class Studio : Form {
         bool plot=!batch && CurrentCurve()!=Model.Shell;
         int rowHeight=sh<735?57:62;
         int infoHeight=isManual?8:sh<735?26:30;
-        int fixedHeight=41+56+infoHeight+36+(IsHeif?4:3)*rowHeight+80;
+        bool canon=!isManual||type.SelectedIndex<3;
+        int fixedHeight=41+56+infoHeight+(canon?42:0)+36+(IsHeif?4:3)*rowHeight+80;
         int graph=Math.Max(92,Math.Min(165,viewport-fixedHeight-8));
         int y=0,pad=16,all=side-2*pad;
         if(fixedHeight+(plot?graph+8:0)>viewport)all-=Logical(SystemInformation.VerticalScrollBarWidth)+2;
@@ -286,6 +290,9 @@ internal sealed partial class Studio : Form {
         Field(type,0,hasPeak?all-105:all,isManual);Field(peak,all-96,96,isManual&&hasPeak);
         y+=56;
         Set(hint,0,y,all,infoHeight,!isManual);y+=infoHeight;
+        int caption=Logical(Ink.Width(fields[algorithm].Text,small))+16;
+        Set(fields[algorithm],0,y,caption,34,canon);
+        Set(algorithm,caption,y,all-caption,34,canon);if(canon)y+=42;
         Set(curvePlot,0,y,all,graph,plot);if(plot)y+=graph+8;
         int helpWidth=Math.Min(all/2+20,Logical(Ink.Width(codecGuide.Text,small))+42);
         Set(outputHeader,0,y,all-helpWidth-4,30);Set(codecGuide,all-helpWidth,y,helpWidth,29);y+=36;

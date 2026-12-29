@@ -48,11 +48,47 @@ function verify() {
         run(y, neutral, neutral, a);
         digest.update(a);
         assert.deepEqual(Array.from(a.slice(0, 3)), [0, 0, 0]);
+        const [decode, curve, [scale]] = API.parameters(type, peak);
+        assert.ok(curve.every((v,i)=>i<=256 || v-curve[i-1]<=4));
+        API.create(type, peak, 10, true)(y, neutral, neutral, b);
+        const gray = rgb => Array.from(y, i => Math.round((rgb[i*3]+rgb[i*3+1]+rgb[i*3+2])/3));
+        const exact = gray(a), optimized = gray(b);
+        assert.equal(optimized[0], 0);
+        assert.ok(optimized.every((v,i)=>!i || v>=optimized[i-1]));
+        assert.ok(new Set(optimized.slice(0,129)).size > new Set(exact.slice(0,129)).size);
+        assert.deepEqual(b.slice(512*3), a.slice(512*3));
+        if (type===3) {
+            // A smooth ramp alone misses raised blacks. Bound both the step
+            // height and the average departure from the calibrated shadows.
+            const mean = line => line.slice(0,129).reduce((sum,v)=>sum+v,0)/129;
+            assert.ok(Math.abs(mean(optimized)-mean(exact))<1.1);
+            assert.ok(new Set(optimized.slice(0,129)).size>=80);
+        }
+        for (let i=0; i<128; ++i) {
+            assert.ok(optimized[i+1]-optimized[i]<=4);
+        }
+        if (type===3 && peak===721) {
+            assert.deepEqual(exact.slice(52,54), [0,84]);
+            assert.deepEqual(optimized.slice(52,54), [33,35]);
+            assert.deepEqual(optimized.slice(70,73), [82,84,85]);
+            // Shared near-black gain preserves color ratios. Saturated red
+            // and blue outside the first two linear indices stay unchanged.
+            const rgb = new Uint16Array(12);
+            API.create(3,721,10,true)([52,52,42,52],[510,514,560,512],[514,510,512,548],rgb,0);
+            assert.deepEqual(Array.from(rgb), [36,32,30,29,33,35,28,41,182,170,0,74]);
+        }
+        // At PQ 32 all Type 1/2 curves interpolate inside their first interval.
+        if (type!==3) {
+            API.create(type, peak, 12, true)(y, neutral, neutral, b);
+            const x = decode[Math.round(32*scale*4)];
+            assert.ok(x>0 && x<1);
+            assert.equal(b[32*3],Math.round(x*curve[1]));
+        }
     }
     // Independently measured CES 2.3.0.2 output for these ramps after 12→10 quantization.
     // Near black the Type 3 color matrix can decrease an individual channel by 1–2 codes.
     assert.equal(digest.digest('hex'), '4f1eb6b073956b023718a3bed75ca2cf392980e4da6d72fb3baa33ecd2c71e7b');
-    console.log('Canon JS checks passed for ' + pairs.length + ' combinations');
+    console.log('Canon JS checks passed for both algorithms × ' + pairs.length + ' combinations');
 }
 
 function writeArray(a) {
@@ -61,13 +97,8 @@ function writeArray(a) {
 }
 
 function tables() {
-    // Expose fitted functions to this test process only. No vendor files are used by JS.
-    const test = {};
-    const probe = source.replace('return {models, peaks, select, create};',
-                                 'return {decode, outputCurve};');
-    vm.runInNewContext(probe, test);
-    writeArray(test.Canon.decode);
-    for (const pair of pairs) writeArray(test.Canon.outputCurve(...pair));
+    writeArray(API.parameters(...pairs[0])[0]);
+    for (const pair of pairs) writeArray(API.parameters(...pair)[1]);
 }
 
 function render(width, height, selected) {

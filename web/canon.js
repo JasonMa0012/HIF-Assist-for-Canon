@@ -349,9 +349,35 @@ function initCanon() {
         return [decode, outputCurve(type, peak), yuv, gamut, appearance];
     }
 
-    function create(type, peak, depth = 10) {
+    // Zero keeps the calibrated nearest lookup. Types 1/2 have measured
+    // samples only (linear interpolation), Type 3 has a known power curve.
+    function shadowPower(type, peak) {
+        return type === 3 ? exponents[peak] : 1;
+    }
+
+    // Smoothly restore contrast over the first linear LUT interval. A shared
+    // gain keeps near-neutral colors neutral. Protect saturated shadows by
+    // ending the adjustment when any component reaches the second interval.
+    function shadowGain(r, g, b) {
+        const peak = Math.max(r, g, b);
+        if (peak >= 2) return 1;
+        const luma = .2126*Math.max(0,r) + .7152*Math.max(0,g) + .0722*Math.max(0,b);
+        const t = Math.min(1, Math.max(luma, .5*peak));
+        return f(t*t*(3-2*t));
+    }
+
+    function create(type, peak, depth = 10, optimized = false) {
         if (depth !== 10 && depth !== 12) throw new RangeError('Unsupported output depth');
         const [,encode,[yy,rv,gu,gv,bu]] = parameters(type, peak);
+        const power = optimized ? shadowPower(type, peak) : 0;
+        function channel(x) {
+            // Beyond 256 each LUT step is at most one RGB10 code for all 20 curves.
+            if (!power || x >= 256) return encode[index(x, 16383)];
+            if (x <= 0) return 0;
+            if (power !== 1) return Math.round(4095 * (x / 1638.3) ** power);
+            const i = Math.floor(x);
+            return Math.round(encode[i] + (x - i) * (encode[i+1] - encode[i]));
+        }
         const [rr, rg, rb, gr, gg, gb, br, bg, bb] = gamut;
         const [ar, ag, ab, dr, dg, db, er, eg, eb] = appearance;
 
@@ -369,14 +395,16 @@ function initCanon() {
                 const r = decode[index(f(luma + f(v * rv)) * 4, 4095)];
                 const g = decode[index(f(f(luma + f(u * gu)) + f(v * gv)) * 4, 4095)];
                 const b = decode[index(f(luma + f(u * bu)) * 4, 4095)];
-                const red = encode[index(f(f(f(r * rr) + f(g * rg)) + f(b * rb)), 16383)];
-                const green = encode[index(f(f(f(g * gg) + f(r * gr)) + f(b * gb)), 16383)];
-                const blue = encode[index(f(f(b * bb) + f(f(r * br) + f(g * bg))), 16383)];
+                const lr = f(f(f(r * rr) + f(g * rg)) + f(b * rb));
+                const lg = f(f(f(g * gg) + f(r * gr)) + f(b * gb));
+                const lb = f(f(b * bb) + f(f(r * br) + f(g * bg)));
+                const red = channel(lr), green = channel(lg), blue = channel(lb);
                 let R = red, G = green, B = blue;
                 if (type === 3) {
-                    R = index(f(f(f(red * ar) + f(green * ag)) + f(blue * ab)), 4095);
-                    G = index(f(f(f(green * dg) + f(red * dr)) + f(blue * db)), 4095);
-                    B = index(f(f(blue * eb) + f(f(red * er) + f(green * eg))), 4095);
+                    const gain = optimized ? shadowGain(lr, lg, lb) : 1;
+                    R = index(f(f(f(f(red * ar) + f(green * ag)) + f(blue * ab)) * gain), 4095);
+                    G = index(f(f(f(f(green * dg) + f(red * dr)) + f(blue * db)) * gain), 4095);
+                    B = index(f(f(f(blue * eb) + f(f(red * er) + f(green * eg))) * gain), 4095);
                 }
                 out[n++] = depth === 10 ? to10[R] : R;
                 out[n++] = depth === 10 ? to10[G] : G;
@@ -385,6 +413,6 @@ function initCanon() {
         };
     }
 
-    return {models, peaks, select, create, parameters};
+    return {models, peaks, select, create, parameters, shadowPower};
 }
 globalThis.Canon = initCanon();

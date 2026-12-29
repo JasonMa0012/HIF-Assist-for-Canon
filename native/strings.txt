@@ -4,7 +4,7 @@
 浅色|淺色|Light|ライト|라이트|Hell|Clair|Claro
 深色|深色|Dark|ダーク|다크|Dunkel|Sombre|Oscuro
 使用说明|使用說明|Help|ヘルプ|도움말|Hilfe|Aide|Ayuda
-默认转换效果与佳能机内「HDR 查看助手」一致|預設轉換效果與 Canon 相機的「HDR 檢視輔助」一致|Default conversion matches Canon’s in-camera HDR View Assist|初期設定ではキヤノン機の「HDR ビューアシスト」と同じ色に変換します|기본 변환 결과는 캐논 카메라의 HDR 보기 지원과 같습니다|Standardmäßig entsprechen die Farben Canons HDR-Anzeigehilfe|Par défaut, le rendu est celui de l’aide à l’affichage HDR de Canon|Por defecto se reproduce la ayuda de visualización HDR de Canon
+色彩以佳能机内「HDR 查看助手」为参考|色彩以 Canon 相機的「HDR 檢視輔助」為參考|Colors are based on Canon’s in-camera HDR View Assist|キヤノン機の「HDR ビューアシスト」を基準にした色再現|캐논 카메라의 HDR 보기 지원을 기준으로 색상을 재현합니다|Farben orientieren sich an Canons HDR-Anzeigehilfe|Couleurs basées sur l’aide à l’affichage HDR de Canon|Colores basados en la ayuda de visualización HDR de Canon
 对比颜色时，请将相机屏幕亮度设为默认的中间值。|比對色彩時，請將相機螢幕亮度設為預設的中間值。|To compare colors, set the camera’s screen brightness to the default midpoint.|色の比較時はカメラの画面の明るさを中央（初期設定）にしてください。|색상을 비교할 때는 카메라 화면 밝기를 기본값인 중간 단계로 설정하세요.|Zum Farbvergleich das Kameradisplay auf mittlere Helligkeit (Standard) stellen.|Pour comparer les couleurs, réglez l’écran du boîtier à mi-luminosité (par défaut).|Al comparar colores, usa el brillo medio de fábrica en la pantalla de la cámara.
 仅在本机处理|僅在本機處理|Processed locally|端末内のみで処理|로컬에서만 처리|Nur auf diesem Gerät|Traitement local|Procesamiento local
 照片工作区|相片工作區|Photo workspace|写真ワークスペース|사진 작업 공간|Arbeitsbereich|Espace photo|Área de fotos
@@ -32,6 +32,12 @@
 佳能机型|Canon 機型|Canon camera|キヤノンの機種|캐논 모델|Canon-Modell|Modèle Canon|Modelo Canon
 自动曲线|自動曲線|Auto curve|自動カーブ|자동 곡선|Automatische Kurve|Courbe auto|Curva automática
 色彩转换|色彩轉換|Color transform|色変換|색상 변환|Farbtransformation|Transformation de couleur|Transformación de color
+算法|演算法|Algorithm|アルゴリズム|알고리즘|Algorithmus|Algorithme|Algoritmo
+已优化|已最佳化|Optimized|最適化|최적화|Optimiert|Optimisé|Optimizado
+准确|準確|Accurate|正確|정확|Exakt|Exact|Exacto
+保留佳能原厂色彩，提升暗部精度|保留 Canon 原廠色彩，提升暗部精度|Preserve Canon colors with finer shadow gradation|キヤノンの色を保ちながら暗部の階調を滑らかにします|캐논 색감을 유지하면서 암부 계조를 더 섬세하게 표현합니다|Canon-Farben mit feineren Abstufungen in den Schatten|Préserve les couleurs Canon et affine les dégradés dans les ombres|Conserva los colores de Canon y mejora la gradación de las sombras
+严格复现佳能原厂计算结果|精確重現 Canon 原廠計算結果|Reproduce Canon’s calculations exactly|キヤノンの演算結果を正確に再現します|캐논의 계산 결과를 정확하게 재현합니다|Gibt die Berechnungsergebnisse von Canon exakt wieder|Reproduit exactement les résultats des calculs de Canon|Reproduce exactamente los resultados de los cálculos de Canon
+默认使用「已优化」提升暗部精度。选择「准确」可复现佳能原厂计算结果。|預設使用「已最佳化」提升暗部精度。選擇「準確」可重現 Canon 原廠計算結果。|Optimized is the default for smoother shadows. Choose Accurate to reproduce Canon’s calculations.|既定の「最適化」は暗部の階調を滑らかにします。「正確」を選ぶとキヤノンの演算結果を再現します。|기본값인 ‘최적화’는 암부 계조를 부드럽게 합니다. 캐논의 계산 결과를 재현하려면 ‘정확’을 선택하세요.|„Optimiert“ sorgt standardmäßig für feinere Schattenabstufungen. „Exakt“ gibt die Berechnungsergebnisse von Canon wieder.|Le mode Optimisé par défaut affine les dégradés dans les ombres. Choisissez Exact pour reproduire les calculs de Canon.|El modo Optimizado mejora la gradación de las sombras de forma predeterminada. Elige Exacto para reproducir los cálculos de Canon.
 佳能查看帮助|Canon 檢視輔助|Canon view assist|キヤノン ビューアシスト|캐논 보기 지원|Canon-Anzeigehilfe|Aide à l’affichage Canon|Ayuda de visualización Canon
 Windows 系统预览|Windows 系統預覽|Windows preview|Windows プレビュー|Windows 미리 보기|Windows-Vorschau|Aperçu Windows|Vista previa de Windows
 Windows · 资源管理器|Windows · 檔案總管|Windows · Explorer|Windows · エクスプローラー|Windows · 탐색기|Windows · Explorer|Windows · Explorateur|Windows · Explorador

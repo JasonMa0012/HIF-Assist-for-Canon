@@ -9,8 +9,8 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("HIF Assist for Canon")]
 [assembly: AssemblyProduct("HIF Assist for Canon")]
-[assembly: AssemblyVersion("0.1.2.0")]
-[assembly: AssemblyInformationalVersion("0.1.2")]
+[assembly: AssemblyVersion("0.1.3.0")]
+[assembly: AssemblyInformationalVersion("0.1.3")]
 
 internal sealed partial class Studio : Form {
     const string AppName="HIF Assist for Canon";
@@ -93,6 +93,7 @@ internal sealed partial class Studio : Form {
         guide.Click+=(s,e)=>MessageBox.Show(this,String.Join("\n\n",new[]{
             "照片仅在本机处理。转换需要 Windows 上可用的 HEVC 组件。可选的采样格式与硬件加速取决于本机编码器。",
             "导入 10 位 BT.2020 HDR PQ 照片。默认机型为 EOS R5 Mark II。自动模式逐张读取峰值，缺失时采用 721。手动模式可直接指定曲线。",
+            "默认使用「已优化」提升暗部精度。选择「准确」可复现佳能原厂计算结果。",
             "在对比视图中独立选择左右曲线，拖动分隔线查看差异。对比选择不影响导出。原始 PQ 展示未经色调映射的码值。",
             "Windows 模式直接调用系统。Direct2D 使用系统 HDR 色调映射，资源管理器使用 8 位缩略图颜色。导出为 10 位也不会增加缩略图的色彩精度。",
             "多张照片只加入队列。点击导出后逐张转换并直接写入目标目录。",
@@ -117,7 +118,7 @@ internal sealed partial class Studio : Form {
         reset.Click+=(s,e)=>{
             binding=true;isManual=false;customFolder=null;
             camera.Restore(0);encoder.Restore(0);parallel.Restore(0);destination.Restore(0);chroma.Restore(0);
-            type.SelectedIndex=0;SetPeaks(721);
+            algorithm.Restore(0);type.SelectedIndex=0;SetPeaks(721);
             fileFormat.Restore(0);
             depthSelections=DefaultDepths();
             qualitySelections=DefaultQuality();
@@ -136,7 +137,7 @@ internal sealed partial class Studio : Form {
             if(binding)return;
             SetPeaks(int.TryParse(peak.Text,out int p)?p:721);Configure(false,true);
         };
-        foreach(var c in new[]{camera,peak})c.SelectedIndexChanged+=(s,e)=>Configure(false,true);
+        foreach(var c in new[]{camera,peak,algorithm})c.SelectedIndexChanged+=(s,e)=>Configure(false,true);
         fileFormat.SelectedIndexChanged+=(s,e)=>{
             if(binding)return;
             FormatChoices();
@@ -290,13 +291,14 @@ internal sealed partial class Studio : Form {
     int Provider=>Math.Max(0,encoder.SelectedIndex-2);
     int Chroma=>formats[Math.Max(0,chroma.SelectedIndex)];
     int Lanes=>Math.Max(0,parallel.SelectedIndex);
+    bool Optimized=>algorithm.SelectedIndex==0;
     Curve ManualCurve() {
         int id=types[Math.Max(0,type.SelectedIndex)];
         if(id<1)return id==0?Model.Windows:Model.Shell;
         int code=int.TryParse(peak.Text,out int p)?p:721;
-        return Model.Curves.First(c=>c.type==id&&c.peak==code);
+        return Model.Find(id,code,Optimized);
     }
-    Curve CurrentCurve()=>isManual?ManualCurve():Model.Select(Math.Max(0,camera.SelectedIndex),single?.source.peak??0);
+    Curve CurrentCurve()=>isManual?ManualCurve():Model.Select(Math.Max(0,camera.SelectedIndex),single?.source.peak??0,Optimized);
     int ComparisonPeak {
         get {
             int code=CurrentCurve().peak;
@@ -315,21 +317,21 @@ internal sealed partial class Studio : Form {
         int id=compareTypes[i-2];
         if(id<=0)return id==0?Model.Windows:Model.Shell;
         int code=ComparisonPeak;
-        return Model.Curves.Find(c=>c.type==id&&c.peak==code)??CurrentCurve();
+        return Model.Find(id,code,Optimized)??CurrentCurve();
     }
     Curve LeftCurve=>canvas.view==1?Side(left):Model.PQ;
     Curve RightCurve=>canvas.view==1?Side(right):CurrentCurve();
     string CurveName(Curve c)=>c==Model.PQ?T("原始 PQ"):c==Model.Shell?T("Windows · 资源管理器"):
         c==Model.Windows?"Windows · Direct2D":"Type "+c.type+" · "+c.peak;
     OutputSettings Settings()=>new OutputSettings {
-        camera=Math.Max(0,camera.SelectedIndex),manual=isManual?ManualCurve():null,
+        camera=Math.Max(0,camera.SelectedIndex),manual=isManual?ManualCurve():null,optimized=Optimized,
         template=template.Text,folder=destination.SelectedIndex==1?Target:null,chroma=Chroma,
         mode=Mode,provider=Provider,preset=IsHeif?preset.SelectedIndex:1,lanes=Lanes,
         format=fileFormat.Text.ToLowerInvariant(),bits=Bits,
         compression=IsHeif?0:(IsJpeg?jpegQuality:pngLevels)[preset.SelectedIndex]
     };
     void SetPeaks(int code) {
-        var list=Model.Curves.Where(c=>c.type==types[Math.Max(0,type.SelectedIndex)]).Select(c=>c.peak).ToList();
+        var list=Model.Curves.Where(c=>c.type==types[Math.Max(0,type.SelectedIndex)]).Select(c=>c.peak).Distinct().ToList();
         Choices(peak,list.Select(p=>p.ToString()),list.IndexOf(code)>=0?list.IndexOf(code):list.IndexOf(721));
     }
     string ProviderName() {
@@ -511,6 +513,8 @@ internal sealed partial class Studio : Form {
         pause.Symbol=resume==null?Glyph.Pause:Glyph.Play;
         var curve=CurrentCurve();
         var line=CurveLine(curve);
+        algorithm.AccessibleDescription=algorithm.Description(algorithm.SelectedIndex);
+        tip.SetToolTip(algorithm,algorithm.AccessibleDescription);
         if(curvePlot.values!=line){curvePlot.values=line;curvePlot.Invalidate();}
         hint.Text=isManual?"":many?T("自动读取每张照片的峰值码值"):
             CurveName(curve)+"  ·  "+(single==null?T("从照片读取峰值码值，默认使用 721"):

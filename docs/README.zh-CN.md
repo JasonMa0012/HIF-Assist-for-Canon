@@ -2,11 +2,13 @@
 
 # HIF Assist for Canon
 
-将佳能相机直出的 **HDR PQ HEIF** 照片（`.HIF`）转换为 SDR。**默认转换效果与佳能机内「HDR 查看助手」一致**。
+将佳能相机直出的 **HDR PQ HEIF** 照片（`.HIF`）转换为 SDR，色彩以佳能机内的 **「HDR 查看助手」** 为参考。
+
+「转换设置 → 算法」中默认选择 **「已优化」**，保留佳能色彩并提升暗部精度。选择 **「准确」** 可严格复现佳能原厂计算结果。设置适用于佳能曲线的预览、单张和批量导出。
 
 > 对比颜色时，请将相机屏幕亮度设为**默认的中间值**。
 
-**[下载 Windows x64 便携版 · v0.1.2](https://github.com/JasonMa0012/HIF-Assist-for-Canon/releases/download/v0.1.2/HIF-Assist-for-Canon-v0.1.2-win-x64.zip)**
+**[下载 Windows x64 便携版 · v0.1.3](https://github.com/JasonMa0012/HIF-Assist-for-Canon/releases/download/v0.1.3/HIF-Assist-for-Canon-v0.1.3-win-x64.zip)**
 
 Windows 10 (2004+) / 11 · .NET Framework 4.8+
 

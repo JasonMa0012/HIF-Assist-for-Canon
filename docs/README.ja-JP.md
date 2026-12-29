@@ -2,11 +2,13 @@
 
 # HIF Assist for Canon
 
-キヤノンのカメラで撮影した **HDR PQ HEIF** 写真（`.HIF`）を SDR に変換します。初期設定の「機種別」モードでは、カメラの **HDR ビューアシスト** を有効にしたときと同じ色に仕上がります。
+キヤノンのカメラで撮影した **HDR PQ HEIF** 写真（`.HIF`）を、カメラの **HDR ビューアシスト** の色を基準に SDR に変換します。
+
+「アルゴリズム」の既定値は **「最適化」** です。キヤノンの色を保ちながら暗部の階調を滑らかにします。キヤノンの演算結果を再現するには **「正確」** を選びます。キヤノンのカーブを使うプレビュー、個別書き出し、一括書き出しに適用されます。
 
 > 色を比べるときは、カメラの画面の明るさを**初期設定の中央**に合わせてください。
 
-**[Windows x64 版をダウンロード · v0.1.2](https://github.com/JasonMa0012/HIF-Assist-for-Canon/releases/download/v0.1.2/HIF-Assist-for-Canon-v0.1.2-win-x64.zip)**
+**[Windows x64 版をダウンロード · v0.1.3](https://github.com/JasonMa0012/HIF-Assist-for-Canon/releases/download/v0.1.3/HIF-Assist-for-Canon-v0.1.3-win-x64.zip)**
 
 Windows 10 (2004+) / 11 · .NET Framework 4.8+
 

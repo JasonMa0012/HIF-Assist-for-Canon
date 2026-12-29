@@ -65,6 +65,12 @@ internal sealed partial class Studio {
         fileFormat.SelectedIndex=2;await currentTask;
         Check(Bits==16&&!depth.TrySelect(1)&&Settings().compression==6,"PNG defaults to high precision");
         long standard=await Save("png16","png");
+        var optimizedPng=File.ReadAllBytes(saved[0]);
+        algorithm.SelectedIndex=1;await currentTask;
+        await Save("accurate","png");
+        Check(!single.rendered.Optimized&&single.rendered==Settings().Resolve(single.source)&&
+            !optimizedPng.SequenceEqual(File.ReadAllBytes(saved[0])),"Accurate PNG uses the updated full-size render");
+        algorithm.SelectedIndex=0;await currentTask;
         preset.SelectedIndex=0;await currentTask;
         Check(await Save("raw","png")>standard,"PNG compression size");
         preset.SelectedIndex=3;await currentTask;
@@ -101,6 +107,7 @@ internal sealed partial class Studio {
         int supportedSampling=chroma.SelectedIndex;
         async Task ResetSettings() {
             reset.PerformClick();await currentTask;
+            Check(Optimized&&CurrentCurve().Optimized,"Reset restores optimized shadows");
             if(OutputSettings.Fallback(engine.enc,422,0,0)) {
                 Check(Chroma==420&&Mode==2&&fallback&&choice?.mode==2,"automatic GPU fallback and notice");
             } else {
@@ -118,6 +125,9 @@ internal sealed partial class Studio {
                 Path.GetFileName(firstPass[i])==Path.GetFileNameWithoutExtension(inputs[i])+"_SDR.heif",
                 "source folder and default name "+i);
         Check(engine.output==null&&engine.path==null,"batch releases image memory");
+        Check(Optimized&&exportedCurves.All(c=>c.Optimized)&&algorithm.Visible,"Optimized by default for batch exports");
+        Check(Model.Curves.Count==40 && Model.Select(0,769,false).type==1 && !Model.Select(0,769,false).Optimized &&
+            !Model.Select(0,0,false).Optimized && Model.Select(0,0).Optimized,"Algorithm survives peak fallback");
         Check(Model.Select(0,769).type==1&&Model.Select(0,0).peak==721 &&
               Model.Select(0,721).type==3,"automatic peak rules");
         Check(OutputSettings.Fallback(8,422,0,0)&&!OutputSettings.Fallback(10,422,0,0)&&
@@ -142,7 +152,7 @@ internal sealed partial class Studio {
         Check(Ink.light&&BackColor==Ink.Base,"light theme");
         lang.SelectedIndex=1;
         Snapshot(root,"home");
-        Check(assistMatch.Text=="默认转换效果与佳能机内「HDR 查看助手」一致","Default conversion wording");
+        Check(assistMatch.Text=="色彩以佳能机内「HDR 查看助手」为参考"&&algorithm.Text=="已优化","Default conversion wording");
         Check(brand.Text==AppName && Text==AppName && !brand.Bounds.IntersectsWith(subtitle.Bounds),
             "Window and logo use full app name");
         Check(choose.Symbol==Glyph.Photo&&run.Symbol==Glyph.Export&&lang.Symbol==Glyph.Language&&
@@ -180,7 +190,7 @@ internal sealed partial class Studio {
             probe.Step(1,1);Check(probe.SelectedIndex==2,"Keyboard skips disabled encoder forward");
             probe.Step(1,-1);Check(probe.SelectedIndex==0,"Keyboard skips disabled encoder backward");
         }
-        foreach(Picker picker in new[]{chroma,encoder,type,lang,depth,right}) {
+        foreach(Picker picker in new[]{chroma,encoder,type,algorithm,lang,depth,right}) {
             using(var menu=picker.CreateMenu()) {
                 Check(menu.Items.Count==picker.Count&&!menu.ShowItemToolTips,"Menu options for "+picker.AccessibleName);
                 int initialIndex=picker.SelectedIndex;
@@ -194,8 +204,12 @@ internal sealed partial class Studio {
                             "Disabled menu row explains and rejects selection "+picker.AccessibleName+" "+i);
                     }
                 }
-                string id=picker==encoder?"encoder":picker==chroma?"sampling":picker==type?"curves":
+                string id=picker==algorithm?"algorithm":picker==encoder?"encoder":picker==chroma?"sampling":picker==type?"curves":
                     picker==depth?"depth":picker==right?"compare-menu":"languages";
+                if(picker==algorithm)
+                    Check(picker.Count==2&&menu.Items[0].Text=="已优化"&&menu.Items[1].Text=="准确"&&
+                        menu.Items.Cast<ChoiceMenu.Row>().All(r=>r.Enabled&&!String.IsNullOrEmpty(r.AccessibleDescription)),
+                        "Algorithm menu describes both selectable modes");
                 if(picker==right)
                     Check(picker.Count==7&&menu.Items[2].Text=="Type 1"&&menu.Items[4].Text=="Type 3",
                         "Comparison offers one row per type without peak permutations");
@@ -220,6 +234,18 @@ internal sealed partial class Studio {
             Enumerable.Range(0,3).All(c=>h.values.Skip(c*256).Take(256).Sum()==single.w*single.h)),
             "all image pixels in both RGB histograms");
         var initial=single.rendered;
+        var initialRgb=engine.output;
+        Check(initial.Optimized&&initial.line[52]==33&&initial.line[53]==35,"Default Type 3 shadow contrast and precision");
+        algorithm.SelectedIndex=1;await currentTask;
+        var accurate=single.rendered;
+        Check(run.Enabled&&!accurate.Optimized&&accurate==Settings().Resolve(single.source)&&
+            accurate.line[52]==0&&accurate.line[53]==84&&curvePlot.values==accurate.line&&
+            canvas.RightImage==frames[accurate]&&histR.curve==accurate.line&&!initialRgb.SequenceEqual(engine.output),
+            "Accurate re-renders the original shadow step and all previews");
+        algorithm.SelectedIndex=0;algorithm.SelectedIndex=1;algorithm.SelectedIndex=0;await currentTask;
+        Check(single.rendered==initial&&initialRgb.SequenceEqual(engine.output)&&run.Enabled&&
+            histR.curve==initial.line&&!frames.ContainsKey(accurate),"Rapid algorithm changes restore optimized pixels");
+        initialRgb=null;
         before.PerformClick();await currentTask;
         Check(canvas.view==0&&canvas.LeftImage==frames[Model.PQ],"original view");
         compare.PerformClick();await currentTask;
@@ -248,7 +274,9 @@ internal sealed partial class Studio {
         for(int i=1;i<Model.Languages.Length;i++) {
             lang.SelectedIndex=i;
             CheckAssistHeader();
-            Check(!resolution.Bounds.IntersectsWith(other.Bounds) && !resolution.Bounds.IntersectsWith(title.Bounds)
+            Check(algorithm.Visible&&algorithm.Text==T("已优化")&&fields[algorithm].Text==T("算法")
+                && !algorithm.Bounds.IntersectsWith(curvePlot.Bounds) && !algorithm.Bounds.IntersectsWith(hint.Bounds)
+                && !resolution.Bounds.IntersectsWith(other.Bounds) && !resolution.Bounds.IntersectsWith(title.Bounds)
                 && !left.Bounds.IntersectsWith(after.Bounds) && !right.Bounds.IntersectsWith(expand.Bounds)
                 && !after.Bounds.IntersectsWith(expand.Bounds) && !brand.Bounds.IntersectsWith(lang.Bounds),
                 "Compact layout "+Model.Languages[i]);
@@ -264,6 +292,10 @@ internal sealed partial class Studio {
         output=null;
         manual.PerformClick();await currentTask;
         Check(!assistMatch.Visible&&!brightnessTip.Visible,"Hide both default conversion tips on entering manual mode");
+        algorithm.SelectedIndex=1;await currentTask;
+        Check(algorithm.Visible&&peak.Count==6&&!LeftCurve.Optimized&&!RightCurve.Optimized&&
+            histL.curve==LeftCurve.line&&histR.curve==RightCurve.line&&single.rendered==accurate&&
+            Settings().Resolve(single.source)==accurate,"Manual algorithm applies to both sides and export");
         var prevLeft=canvas.LeftImage;
         var prevRight=canvas.RightImage;
         var prevHist=histR.values;
@@ -318,7 +350,7 @@ internal sealed partial class Studio {
         foreach(var mode in new[]{Model.Windows,Model.Shell}) {
             if((engine.dec&(mode==Model.Windows?2:4))==0)continue;
             type.SelectedIndex=mode==Model.Windows?3:4;await currentTask;
-            Check(!assistMatch.Visible&&!brightnessTip.Visible,"Hide Canon tips for "+mode.Name);
+            Check(!assistMatch.Visible&&!brightnessTip.Visible&&!algorithm.Visible,"Hide Canon options for "+mode.Name);
             Check(single.rendered==mode&&canvas.RightImage==frames[mode]&&engine.output!=null&&run.Enabled,
                 "system rendering "+mode.Name);
             Check(histR.curve==(mode==Model.Windows?engine.line:null),"System curve availability "+mode.Name);
@@ -388,6 +420,7 @@ internal sealed partial class Studio {
         File.WriteAllText(Path.Combine(nested,"skip.txt"),"");
         int previousReads=reads;
         Drop(new[]{nested});await currentTask;
+        algorithm.SelectedIndex=1;await currentTask;
         Check(files.Length==2&&reads==previousReads,"folder drop is lazy");
         bool paused=false;
         var checkpoint=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -404,6 +437,7 @@ internal sealed partial class Studio {
         }
         await currentTask;
         Check(paused&&saved.All(File.Exists)&&reads==previousReads+2,"pause and resume at file boundary");
+        Check(exportedCurves.All(c=>!c.Optimized),"Accurate batch honors the selected algorithm for every photo");
         previousReads=reads;
         written=(i,path)=>{if(i==0)stop.PerformClick();};
         run.PerformClick();await currentTask;

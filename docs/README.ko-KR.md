@@ -2,11 +2,13 @@
 
 # HIF Assist for Canon
 
-캐논 카메라에서 촬영한 **HDR PQ HEIF** 사진(`.HIF`)을 SDR로 변환합니다. 기본 모드인 **카메라별**을 사용하면 카메라에서 **HDR 보기 지원**을 켰을 때와 같은 색상으로 변환됩니다.
+캐논 카메라의 **HDR 보기 지원** 색상을 기준으로 **HDR PQ HEIF** 사진(`.HIF`)을 SDR로 변환합니다.
+
+**알고리즘** 기본값은 **최적화**입니다. 캐논 색감을 유지하면서 암부 계조를 부드럽게 합니다. 캐논의 계산 결과를 그대로 재현하려면 **정확**을 선택하세요. 캐논 곡선을 사용하는 미리 보기와 개별 및 일괄 내보내기에 적용됩니다.
 
 > 색상을 비교할 때는 카메라 화면 밝기를 **기본값인 중간 단계**로 설정하세요.
 
-**[Windows x64 다운로드 · v0.1.2](https://github.com/JasonMa0012/HIF-Assist-for-Canon/releases/download/v0.1.2/HIF-Assist-for-Canon-v0.1.2-win-x64.zip)**
+**[Windows x64 다운로드 · v0.1.3](https://github.com/JasonMa0012/HIF-Assist-for-Canon/releases/download/v0.1.3/HIF-Assist-for-Canon-v0.1.3-win-x64.zip)**
 
 Windows 10 (2004+) / 11 · .NET Framework 4.8+
 

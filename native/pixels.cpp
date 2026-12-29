@@ -1,5 +1,6 @@
 // All inputs are pinned by the host. One worker owns each tile / output band.
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <immintrin.h>
 using Code = uint16_t;
@@ -17,23 +18,48 @@ static int nearest(float x, int hi) {
 static Code code(double x) { return Code(std::clamp(int(x + .5), 0, 1023)); }
 static Code to10(int x) { return Code((x * 1023 + 2047) / 4095); }
 
+// Match web/canon.js. Keep negative out-of-gamut components at black. From
+// index 256 on, even the steepest table steps by at most four RGB12 codes.
+static int channel(const Tables& t, float x, double shadowPower) {
+    if (shadowPower == 0 || x >= 256) return t.curve[nearest(x,16383)];
+    if (x <= 0) return 0;
+    if (shadowPower != 1) return int(4095 * std::pow(x / 1638.3, shadowPower) + .5);
+    const int i = int(x);
+    return int(t.curve[i] + (double(x) - i) * (t.curve[i+1] - t.curve[i]) + .5);
+}
+
+// Preserve Type 3's deep blacks without repeating the 0 -> 1 LUT jump.
+// Work in linear table units. Share the gain to avoid accentuating chroma
+// noise, and fade it out by index 2 even for saturated, low-luma colors.
+static float shadowGain(float r, float g, float b) {
+    const float peak = std::max({r,g,b});
+    if (peak >= 2) return 1;
+    const double luma = .2126*std::max(0.f,r) + .7152*std::max(0.f,g) + .0722*std::max(0.f,b);
+    const double t = std::min(1., std::max(luma, .5*peak));
+    return float(t*t*(3-2*t));
+}
+
 // Keep the binary32 evaluation order from the calibrated reference in web/canon.js.
 // In particular, no contraction of the matrix multiply-adds is allowed.
-static void canon(const Tables& t, int type, int y, int u, int v, Code* dst) {
+static void canon(const Tables& t, int type, int y, int u, int v, Code* dst, double shadowPower) {
     const float* c = t.yuv;
     const float l = y*c[0];
     const float r = t.linear[nearest((l + v*c[1])*4,4095)];
     const float g = t.linear[nearest(((l + u*c[2]) + v*c[3])*4,4095)];
     const float b = t.linear[nearest((l + u*c[4])*4,4095)];
     const float* m = t.gamut;
-    const int R = t.curve[nearest((r*m[0] + g*m[1]) + b*m[2],16383)];
-    const int G = t.curve[nearest((g*m[4] + r*m[3]) + b*m[5],16383)];
-    const int B = t.curve[nearest(b*m[8] + (r*m[6] + g*m[7]),16383)];
+    const float lr = (r*m[0] + g*m[1]) + b*m[2];
+    const float lg = (g*m[4] + r*m[3]) + b*m[5];
+    const float lb = b*m[8] + (r*m[6] + g*m[7]);
+    const int R = channel(t, lr, shadowPower);
+    const int G = channel(t, lg, shadowPower);
+    const int B = channel(t, lb, shadowPower);
     if (type == 3) {
+        const float gain = shadowPower == 0 ? 1.f : shadowGain(lr,lg,lb);
         m = t.appearance;
-        dst[0] = to10(nearest((R*m[0] + G*m[1]) + B*m[2],4095));
-        dst[1] = to10(nearest((G*m[4] + R*m[3]) + B*m[5],4095));
-        dst[2] = to10(nearest(B*m[8] + (R*m[6] + G*m[7]),4095));
+        dst[0] = to10(nearest(((R*m[0] + G*m[1]) + B*m[2])*gain,4095));
+        dst[1] = to10(nearest(((G*m[4] + R*m[3]) + B*m[5])*gain,4095));
+        dst[2] = to10(nearest((B*m[8] + (R*m[6] + G*m[7]))*gain,4095));
     } else {
         dst[0] = to10(R); dst[1] = to10(G); dst[2] = to10(B);
     }
@@ -51,9 +77,9 @@ static Step upright(int orientation, int w, int h) {
     return map[std::clamp(orientation,1,8)-1];
 }
 
-API void PQTransform(const Code* raw, int tw, int th, int chroma, int full,
+API void PQTransformEx(const Code* raw, int tw, int th, int chroma, int full,
     int width, int height, int orientation, int x0, int y0,
-    int type, const Tables* tables, Code* rgb) {
+    int type, const Tables* tables, Code* rgb, double shadowPower) {
     const int sx = chroma != 444, sy = chroma == 420;
     const int cw = (tw+sx)>>sx, ch = (th+sy)>>sy;
     const Code* cb = raw + tw*th;
@@ -71,7 +97,7 @@ API void PQTransform(const Code* raw, int tw, int th, int chroma, int full,
                 v = code(v*1023./896+512)-512;
             }
             Code* out = rgb + 3*p;
-            if (type) canon(*tables,type,y,u,v,out);
+            if (type) canon(*tables,type,y,u,v,out,shadowPower);
             else {
                 out[0]=code(y+1.4746*v);
                 out[1]=code(y-.164553*u-.571353*v);
@@ -79,6 +105,13 @@ API void PQTransform(const Code* raw, int tw, int th, int chroma, int full,
             }
         }
     }
+}
+
+// Existing callers receive exactly the calibrated transform.
+API void PQTransform(const Code* raw, int tw, int th, int chroma, int full,
+    int width, int height, int orientation, int x0, int y0,
+    int type, const Tables* tables, Code* rgb) {
+    PQTransformEx(raw,tw,th,chroma,full,width,height,orientation,x0,y0,type,tables,rgb,0);
 }
 
 API void PQAnalyze(const Code* src, int w, int h, int scale, int y0, int y1,

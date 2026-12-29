@@ -12,9 +12,11 @@ for(const {type,peak} of sets) {
   const values=Canon.parameters(type,peak);
   const input=Uint16Array.from({length:1024},(_,i)=>i);
   const mid=new Uint16Array(512).fill(512), rgb=new Uint16Array(3072);
-  Canon.create(type,peak)(input,mid,mid,rgb);
-  const line=input.map((_,i)=>Math.round((rgb[3*i]+rgb[3*i+1]+rgb[3*i+2])/3));
-  refs.push([type,peak,...values.concat([line]).map(a=>{
+  const lines=[false,true].map(optimized=>{
+    Canon.create(type,peak,10,optimized)(input,mid,mid,rgb);
+    return input.map((_,i)=>Math.round((rgb[3*i]+rgb[3*i+1]+rgb[3*i+2])/3));
+  });
+  refs.push([type,peak,...values.concat(lines).map(a=>{
     const b=Buffer.from(a.buffer,a.byteOffset,a.byteLength),k=b.toString("base64");
     if(!arrays.has(k))arrays.set(k,{id:arrays.size,b});
     return arrays.get(k).id;
@@ -23,7 +25,12 @@ for(const {type,peak} of sets) {
 int(arrays.size);
 for(const {b} of arrays.values()){int(b.length);parts.push(b);}
 int(refs.length);
-for(const row of refs) row.forEach(int);
+for(const row of refs) {
+  row.forEach(int);
+  const power=Buffer.alloc(8);
+  power.writeDoubleLE(Canon.shadowPower(row[0],row[1]));
+  parts.push(power);
+}
 const rows=fs.readFileSync(path.join(__dirname,"../native/strings.txt"),"utf8").trim().split(/\r?\n/);
 const keys=new Set();
 for(const row of rows) {

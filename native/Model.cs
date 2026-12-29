@@ -11,8 +11,11 @@ internal sealed class Curve {
     public readonly int type, peak;
     public readonly byte[] table;
     public readonly int[] line;
-    public Curve(int type, int peak=0, byte[] table=null, int[] line=null) {
+    public readonly double shadowPower;
+    public bool Optimized=>shadowPower>0;
+    public Curve(int type, int peak=0, byte[] table=null, int[] line=null, double shadowPower=0) {
         this.type=type; this.peak=peak; this.table=table; this.line=line;
+        this.shadowPower=shadowPower;
     }
     public string Name => type==9 ? "PQ" : type==0 ? "Direct2D" : type==-1 ? "Explorer" : "Type"+type;
 }
@@ -43,8 +46,14 @@ internal static class Model {
                     Buffer.BlockCopy(part,0,table,offset,part.Length);offset+=part.Length;
                 }
                 if(offset!=table.Length) throw new InvalidDataException("model");
-                var line=data[reader.ReadInt32()];
-                Curves.Add(new Curve(type,peak,table,Enumerable.Range(0,1024).Select(k=>(int)BitConverter.ToUInt16(line,k*2)).ToArray()));
+                int[] readLine() {
+                    var line=data[reader.ReadInt32()];
+                    return Enumerable.Range(0,1024).Select(k=>(int)BitConverter.ToUInt16(line,k*2)).ToArray();
+                }
+                // Share calibration data, but keep distinct curve identities for the
+                // preview cache, histogram overlays and full-resolution export.
+                Curves.Add(new Curve(type,peak,table,readLine()));
+                Curves.Add(new Curve(type,peak,table,readLine(),reader.ReadDouble()));
             }
             foreach(string row in text().Split('\n')) {
                 string[] cells=row.Split('|');
@@ -58,10 +67,12 @@ internal static class Model {
         int pos=Array.IndexOf(new[]{"en","ja","ko","de","fr","es"},info.TwoLetterISOLanguageName);
         return Math.Max(0,pos)+2;
     }
-    internal static Curve Select(int camera,int peak) {
+    internal static Curve Find(int type,int peak,bool optimized) =>
+        Curves.Find(c=>c.type==type&&c.peak==peak&&c.Optimized==optimized);
+    internal static Curve Select(int camera,int peak,bool optimized=true) {
         int type=Types[camera];
         if(peak==769 && type==3) type=1;
-        return Curves.Find(c=>c.type==type&&c.peak==peak) ?? Curves.First(c=>c.type==type&&c.peak==721);
+        return Find(type,peak,optimized) ?? Find(type,721,optimized);
     }
 }
 
@@ -69,8 +80,9 @@ internal sealed class OutputSettings {
     public string template="{name}_SDR", folder;
     public string format="heif";
     public int camera,chroma=422,preset=1,mode,provider,lanes,bits=10,compression;
+    public bool optimized=true;
     public Curve manual;
-    public Curve Resolve(Heif source)=>manual??Model.Select(camera,source?.peak??0);
+    public Curve Resolve(Heif source)=>manual??Model.Select(camera,source?.peak??0,optimized);
     public Request Options()=>new Request { chroma=chroma,mode=mode,provider=provider,lanes=lanes,preset=preset,bits=bits,rawOrientation=true };
     internal static bool Fallback(int flags,int chroma,int mode,int provider) =>
         chroma==422 && mode!=1 && provider==0 && (flags&18)==0 && (flags&8)!=0;
@@ -143,7 +155,7 @@ internal sealed class Photo {
     }
     internal byte[] Render(Engine engine,Curve curve,int lanes,bool output,bool preview) {
         if(output) rendered=null;
-        var result=engine.Render(new Request {index=index,type=curve.type,lanes=lanes,table=curve.table,
+        var result=engine.Render(new Request {index=index,type=curve.type,lanes=lanes,table=curve.table,shadowPower=curve.shadowPower,
                                               output=output,preview=preview});
         if(output) rendered=curve;
         return result;
