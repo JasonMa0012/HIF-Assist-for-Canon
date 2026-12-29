@@ -9,14 +9,16 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("HIF Assist for Canon")]
 [assembly: AssemblyProduct("HIF Assist for Canon")]
-[assembly: AssemblyVersion("0.1.0.0")]
-[assembly: AssemblyInformationalVersion("0.1.0")]
+[assembly: AssemblyVersion("0.1.1.0")]
+[assembly: AssemblyInformationalVersion("0.1.1")]
 
 internal sealed partial class Studio : Form {
     const string AppName="HIF Assist for Canon";
     readonly Engine engine=new Engine();
     readonly CancellationTokenSource closing=new CancellationTokenSource();
     static readonly int[] compareTypes={1,2,3,0,-1};
+    static readonly int[] pqLine=Enumerable.Range(0,1024).ToArray();
+    Curve shownLeft,shownRight;
     readonly Dictionary<Curve,Preview> frames=new Dictionary<Curve,Preview>();
     readonly bool testing;
     readonly string[] args;
@@ -24,6 +26,8 @@ internal sealed partial class Studio : Form {
     string[] files=Array.Empty<string>();
     string[] saved=Array.Empty<string>(),failures=Array.Empty<string>();
     bool isManual,working,exporting,initialized,ending,fallback;
+    bool adjusting,pendingTune,pendingResolve,pendingPreview;
+    Action afterAdjustment;
     string customFolder,message="",operation="";
     Curve[] exportedCurves=Array.Empty<Curve>();
     Photo single;
@@ -101,13 +105,13 @@ internal sealed partial class Studio : Form {
         choose.Click+=OpenFiles;other.Click+=OpenFiles;
         folder.Click+=OpenFolder;more.Click+=OpenFolder;
         DragEnter+=(s,e)=>{
-            if(!working&&e.Data.GetDataPresent(DataFormats.FileDrop))e.Effect=DragDropEffects.Copy;
+            if((!working||adjusting)&&e.Data.GetDataPresent(DataFormats.FileDrop))e.Effect=DragDropEffects.Copy;
             canvas.Hover=e.Effect==DragDropEffects.Copy;canvas.Invalidate();
         };
         DragLeave+=(s,e)=>{canvas.Hover=false;canvas.Invalidate();};
         DragDrop+=(s,e)=>{
             canvas.Hover=false;canvas.Invalidate();
-            if(!working && e.Data.GetData(DataFormats.FileDrop) is string[] paths) Import(paths);
+            if((!working||adjusting) && e.Data.GetData(DataFormats.FileDrop) is string[] paths) Import(paths);
         };
         clear.Click+=(s,e)=>ClearSelection();
         reset.Click+=(s,e)=>{
@@ -179,7 +183,7 @@ internal sealed partial class Studio : Form {
             if(e.KeyCode==Keys.F11 && files.Length==1) Fullscreen();
             if(e.Control && e.KeyCode==Keys.O && choose.Enabled) OpenFiles(this,e);
         };
-        run.Click+=(s,e)=>{if(run.Enabled) Launch("正在导出",Export);};
+        run.Click+=(s,e)=>StartExport();
         pause.Click+=(s,e)=>{
             if(resume==null)resume=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             else {resume.TrySetResult(true);resume=null;}
@@ -190,7 +194,8 @@ internal sealed partial class Studio : Form {
 
     string CodecGuideUrl=>"https://support.microsoft.com/"+
         new[]{"zh-cn","zh-tw","en-us","ja-jp","ko-kr","de-de","fr-fr","es-es"}[locale]+
-        "/windows/apps/photos/photos-app-video-editor-error-can-t-view-this-file-type";
+        (engine.missingMediaFoundation?"/windows/experience/platform-variants/media-feature-pack-for-windows-10-11-n-february-2023":
+        "/windows/apps/photos/photos-app-video-editor-error-can-t-view-this-file-type");
     void OpenCodecGuide() {
         try {
             System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(CodecGuideUrl){UseShellExecute=true});
@@ -217,23 +222,25 @@ internal sealed partial class Studio : Form {
             yield return Path.GetFullPath(path);
     }
 
-    void Launch(string what,Func<Task> action) {
-        if(!working)currentTask=Busy(what,action);
+    void StartExport() {
+        if(adjusting){
+            // Never replace a pending import/clear with an export of the old photo.
+            if(afterAdjustment==null)afterAdjustment=StartExport;
+            return;
+        }
+        if(run.Enabled&&!working)currentTask=Busy("正在导出",Export);
     }
     async Task Busy(string what,Func<Task> action) {
         if(working)return;
-        var picker=ActiveControl as Picker;
         working=true;operation=what;message="";UpdateState();
-        var interim=ActiveControl;
         try {await action();}
         catch(OperationCanceledException){message=T("已取消");}
         catch(Exception ex){message=Explain(ex);}
         finally {
-            working=false;operation="";UpdateState();
-            // Disabling the picker while rendering moves WinForms focus to the
-            // first enabled control. Restore it unless the user moved elsewhere.
-            if(!ending && picker!=null && ActiveControl==interim && picker.CanSelect)ActiveControl=picker;
+            working=adjusting=false;operation="";UpdateState();
+            var next=afterAdjustment;afterAdjustment=null;
             if(ending)BeginInvoke(new Action(Close));
+            else next?.Invoke();
         }
     }
     string Explain(Exception error) {
@@ -339,8 +346,7 @@ internal sealed partial class Studio : Form {
         tip.SetToolTip(encoder,ProviderName());
     }
     async Task Detect(bool resolve=true) {
-        choice=null;
-        if(!IsHeif){DeviceNames();return;}
+        if(!IsHeif){choice=null;DeviceNames();return;}
         int flags=engine.Flags(Bits);
         if(resolve) {
             fallback=OutputSettings.Fallback(flags,Chroma,Mode,Provider);
@@ -348,30 +354,49 @@ internal sealed partial class Studio : Form {
                 binding=true;chroma.Restore(2);encoder.Restore(2);binding=false;
             }
         }
-        if(flags==0){DeviceNames();return;}
-        operation="正在测试编码速度…";UpdateState();
+        if(flags==0){choice=null;DeviceNames();return;}
+        if(!adjusting){operation="正在测试编码速度…";UpdateState();}
         Request request=Settings().Options();
-        try {choice=await Task.Run(()=>engine.Tune(request));}
-        catch(InvalidDataException ex) when(ex.Message=="encoder") {choice=null;}
-        finally {DeviceNames();}
+        Engine.Choice measured;
+        try {measured=await Task.Run(()=>engine.Tune(request));}
+        catch(InvalidDataException ex) when(ex.Message=="encoder") {measured=null;}
+        if(!pendingTune){choice=measured;DeviceNames();}
     }
     void Configure(bool tune,bool color,bool resolve=true) {
-        if(binding||working)return;
-        if(tune&&!IsHeif){choice=null;message="";DeviceNames();UpdateState();return;}
-        Launch(tune?"正在测试编码速度…":"正在生成预览",async()=>{
-            if(files.Length>1)RefreshList();
-            if(tune)await Detect(resolve);
-            if(color && single!=null)await RenderPreview();
-        });
+        if(binding||working&&!adjusting)return;
+        pendingTune|=tune;
+        pendingResolve|=tune&&resolve;
+        pendingPreview|=color&&single!=null;
+        if(adjusting){UpdateState();return;}
+        adjusting=true;
+        currentTask=Busy("",ApplyChanges);
+    }
+    // The native engine owns a single output buffer. Serialize renders and fold
+    // rapid changes into the latest settings without locking the controls.
+    async Task ApplyChanges() {
+        try {
+            while(!ending&&(pendingTune||pendingPreview)) {
+                if(pendingTune) {
+                    bool resolve=pendingResolve;
+                    pendingTune=pendingResolve=false;
+                    await Detect(resolve);
+                } else {
+                    pendingPreview=false;
+                    await RenderPreview();
+                }
+            }
+        } finally {pendingTune=pendingResolve=pendingPreview=false;}
     }
 
     void ReleaseImage() {
         canvas.LeftImage=canvas.RightImage=null;
+        shownLeft=shownRight=null;
         histL.values=histR.values=null;
         foreach(var preview in frames.Values)preview.Dispose();
         frames.Clear();single=null;engine.Clear();
     }
     void ClearSelection() {
+        if(adjusting){run.Enabled=false;afterAdjustment=ClearSelection;return;}
         if(working)return;
         if(full)Fullscreen();
         files=Array.Empty<string>(); saved=failures=Array.Empty<string>();
@@ -393,7 +418,9 @@ internal sealed partial class Studio : Form {
     // Importing a batch touches directory entries only. There is no per-file
     // metadata read, bitmap, decoder or pending output blob at this point.
     void Import(IEnumerable<string> paths) {
-        Launch("正在读取照片…",async()=>{
+        if(adjusting){run.Enabled=false;afterAdjustment=()=>Import(paths);return;}
+        if(working)return;
+        currentTask=Busy("正在读取照片…",async()=>{
             var list=await Task.Run(()=>paths.SelectMany(Collect).Distinct(StringComparer.OrdinalIgnoreCase).ToArray());
             if(list.Length==0){message=T("仅支持 HDR PQ 的 HIF、HEIF 或 HEIC 照片");return;}
             ReleaseImage();files=list; saved=new string[list.Length];failures=new string[list.Length];
@@ -409,24 +436,40 @@ internal sealed partial class Studio : Form {
     }
     Photo Read(int index,int lanes) {++reads;return new Photo(engine,index,files[index],lanes);}
     void SwitchView(int view) {
-        if(single==null||working)return;
-        canvas.view=view;Launch("正在生成预览",RenderPreview);
+        if(single==null||working&&!adjusting)return;
+        if(canvas.view!=view){canvas.view=view;canvas.Invalidate();}
+        Configure(false,true);
     }
     async Task RenderPreview() {
-        operation="正在生成预览";UpdateState();
+        if(!adjusting){operation="正在生成预览";UpdateState();}
         var output=CurrentCurve();
-        var needed=new[]{output,LeftCurve,RightCurve}.Distinct().ToArray();
-        canvas.LeftImage=canvas.RightImage=null;
-        foreach(var key in frames.Keys.Except(needed).ToArray()) {frames[key].Dispose();frames.Remove(key);}
+        var a=LeftCurve;
+        var b=RightCurve;
+        var needed=new[]{output,a,b}.Distinct().ToArray();
+        var fresh=new Dictionary<Curve,Preview>();
         int lanes=Lanes;
-        foreach(var curve in needed) {
-            if(frames.ContainsKey(curve) && (curve!=output||single.rendered==curve))continue;
-            var result=await Task.Run(()=>single.Render(engine,curve,lanes,curve==output,true));
-            if(frames.TryGetValue(curve,out var old)) old.Dispose();
-            frames[curve]=new Preview(result,single.w,single.h);
-        }
-        canvas.LeftImage=frames[LeftCurve];canvas.RightImage=frames[RightCurve];
-        histL.values=canvas.LeftImage.bins;histR.values=canvas.RightImage.bins;
+        try {
+            foreach(var curve in needed) {
+                if(frames.ContainsKey(curve) && (curve!=output||single.rendered==curve))continue;
+                var result=await Task.Run(()=>single.Render(engine,curve,lanes,curve==output,true));
+                if(pendingPreview||ending)return;
+                fresh[curve]=new Preview(result,single.w,single.h);
+            }
+            // Publish bitmaps, histograms and labels together on the UI thread.
+            // Neither a failed render nor an obsolete one can blank the canvas.
+            foreach(var key in frames.Keys.Where(k=>!needed.Contains(k)||fresh.ContainsKey(k)).ToArray()) {
+                frames[key].Dispose();frames.Remove(key);
+            }
+            foreach(var pair in fresh)frames.Add(pair.Key,pair.Value);
+            fresh.Clear();
+            shownLeft=a;shownRight=b;
+            if(canvas.LeftImage!=frames[a]||canvas.RightImage!=frames[b]) {
+                canvas.LeftImage=frames[a];canvas.RightImage=frames[b];
+                canvas.Invalidate();
+            }
+        } catch(InvalidDataException) when(pendingPreview) {
+            // A newer curve is already queued, so report only its outcome.
+        } finally {foreach(var image in fresh.Values)image.Dispose();}
     }
 
     void Fullscreen() {
@@ -441,19 +484,34 @@ internal sealed partial class Studio : Form {
         UpdateState();
     }
 
+    int[] CurveLine(Curve c)=>c==Model.PQ?pqLine:c==Model.Windows?engine.line:c?.line;
+    void Plot(Graph graph,Curve curve,Preview frame) {
+        var title=curve==null?"":CurveName(curve);
+        var line=CurveLine(curve);
+        if(graph.values==frame?.bins&&graph.curve==line&&graph.title==title)return;
+        graph.title=title;graph.unit="RGB";
+        graph.identity=curve==Model.PQ;
+        graph.values=frame?.bins;graph.curve=line;
+        graph.Invalidate();
+    }
     void UpdateState() {
         bool many=files.Length>1,empty=files.Length==0;
-        foreach(var c in lockable)c.Enabled=!working;
+        bool locked=working&&!adjusting;
+        foreach(var c in lockable)c.Enabled=!locked;
         lang.Enabled=theme.Enabled=initialized;
-        auto.Selected=!isManual;manual.Selected=isManual;
-        before.Selected=canvas.view==0;compare.Selected=canvas.view==1;after.Selected=canvas.view==2;
+        void SelectButton(ActionButton c,bool value) {
+            if(c.Selected!=value){c.Selected=value;c.Invalidate();}
+        }
+        SelectButton(auto,!isManual);SelectButton(manual,isManual);
+        SelectButton(before,canvas.view==0);SelectButton(compare,canvas.view==1);SelectButton(after,canvas.view==2);
         expand.Text=T(full?"退出全屏":"全屏查看");
         expand.Symbol=full?Glyph.Collapse:Glyph.Expand;
         tip.SetToolTip(expand,expand.Text);
         pause.Text=T(resume==null?"暂停":"继续");
         pause.Symbol=resume==null?Glyph.Pause:Glyph.Play;
         var curve=CurrentCurve();
-        curvePlot.values=curve==Model.Windows?engine.line:curve.line;
+        var line=CurveLine(curve);
+        if(curvePlot.values!=line){curvePlot.values=line;curvePlot.Invalidate();}
         hint.Text=isManual?"":many?T("自动读取每张照片的峰值码值"):
             CurveName(curve)+"  ·  "+(single==null?T("从照片读取峰值码值，默认使用 721"):
             single.source.peak!=curve.peak?T("未读到支持的峰值码值，使用 721"):
@@ -463,14 +521,15 @@ internal sealed partial class Studio : Form {
         foreach(var side in new[]{left,right})
             if(side.SelectedIndex>=2&&compareTypes[side.SelectedIndex-2]==3&&ComparisonPeak==769)side.Restore(1);
         string format=fileFormat.Text;
-        nameFrame.Extension="."+format.ToLowerInvariant();
+        string suffix="."+format.ToLowerInvariant();
+        if(nameFrame.Extension!=suffix){nameFrame.Extension=suffix;nameFrame.Invalidate();}
         subtitle.Text="HDR PQ    →    SDR "+format;
         canvas.OutputBits=Bits;
         if(canvas.Empty&&!empty)canvas.ReleaseSky();
-        canvas.Empty=empty;
+        if(canvas.Empty!=empty){canvas.Empty=empty;canvas.Invalidate();}
         canvas.Cursor=canvas.view==1&&!empty?Cursors.VSplit:Cursors.Default;
-        histL.title=CurveName(LeftCurve);histR.title=CurveName(RightCurve);
-        histL.unit=histR.unit="RGB";
+        Plot(histL,shownLeft,canvas.LeftImage);
+        Plot(histR,shownRight,canvas.RightImage);
         title.Text=many?T("批量转换 · {0} 张",files.Length):empty?"":Path.GetFileName(files[0]);
         resolution.Text=single==null?"":single.w+" × "+single.h;
         var name=Settings().FileName(0,files.FirstOrDefault()??"IMG_0001.HIF",single?.source);
@@ -484,12 +543,15 @@ internal sealed partial class Studio : Form {
         run.AccessibleName=run.Text;
         bool codec=(engine.dec&1)!=0,available=(!IsHeif||choice!=null)&&codec;
         bool system=curve==Model.Windows?(engine.dec&2)!=0:curve!=Model.Shell||(engine.dec&4)!=0;
-        run.Enabled=!working && initialized && available && system && name!=null && (many||single?.rendered==curve);
-        status.Text=working?(resume!=null?T("已暂停"):T(operation))+(exporting&&many?"  "+meter.Value+" / "+files.Length:""):
+        if(!adjusting)run.Enabled=!locked && initialized && available && system && name!=null && (many||single?.rendered==curve);
+        status.Text=locked?(resume!=null?T("已暂停"):T(operation))+(exporting&&many?"  "+meter.Value+" / "+files.Length:""):
+            adjusting?status.Text:
+            engine.missingMediaFoundation?T("缺少媒体组件，请查看 Windows N 安装指南"):
+            engine.missingNative?T("无法加载 PQ.Native.dll，请完整解压或重新安装"):
             !codec?T("本机 HEVC 扩展不可用，无法确认授权或调用解码器"):
             !system?Availability.Curve(engine,curve.type,T):
             !available?(chroma.Reason(chroma.SelectedIndex)??encoder.Reason(encoder.SelectedIndex)??T("编码器不可用")):message;
-        status.ForeColor=working?Ink.Pink:available&&system?Ink.Muted:Ink.Warn;
+        status.ForeColor=locked?Ink.Pink:available&&system?Ink.Muted:Ink.Warn;
         tip.SetToolTip(status,status.Text);
         bool adjusted=IsHeif&&fallback&&Chroma==420;
         fields[chroma].Text=T(adjusted?"色度采样 · 自动":"色度采样");
@@ -497,8 +559,9 @@ internal sealed partial class Studio : Form {
         tip.SetToolTip(fields[chroma],why);
         tip.SetToolTip(chroma,why);
         chroma.AccessibleDescription=why;
-        canvas.note=canvas.LeftImage!=null?null:working||!codec?status.Text:message;
-        Arrange();Invalidate(true);
+        string note=canvas.LeftImage!=null?null:locked||!codec?status.Text:message;
+        if(canvas.note!=note){canvas.note=note;canvas.Invalidate();}
+        Arrange();
     }
 
     async Task Export() {

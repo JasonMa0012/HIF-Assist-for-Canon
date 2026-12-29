@@ -42,7 +42,7 @@ $flags+="/codepage:65001"
 & dotnet $csc @flags @refs /target:winexe "/out:$out\HIF Assist for Canon.exe" @files
 if ($LASTEXITCODE) {throw 'Windows UI build failed'}
 if ($Test) {
-    & dotnet $csc @flags @refs /define:TEST /target:exe "/out:$work\Integration.exe" @files "$root\tests\NativeTests.cs" "$root\tests\CapabilityTests.cs"
+    & dotnet $csc @flags @refs /define:TEST /target:exe "/out:$work\Integration.exe" @files "$root\tests\NativeTests.cs" "$root\tests\CapabilityTests.cs" "$root\tests\SnapshotTests.cs"
     if ($LASTEXITCODE) {throw 'Integration test build failed'}
 }
 Copy-Item -LiteralPath "$root\LICENSE" -Destination $out -Force

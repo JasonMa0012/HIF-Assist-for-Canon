@@ -153,6 +153,9 @@ internal sealed partial class Studio {
         theme.SelectedIndex=2;
         ActiveControl=null;
         Snapshot(root,"dark");
+        lang.SelectedIndex=3;
+        Snapshot(root,"home-en");
+        lang.SelectedIndex=1;
         using(var probe=new Picker()) {
             probe.SetItems(new[]{"auto","cpu","gpu"},0);
             probe.Reason=i=>i==1?"disabled":null;
@@ -205,6 +208,19 @@ internal sealed partial class Studio {
         Check(canvas.view==1&&LeftCurve==Model.PQ&&RightCurve==initial&&left.Visible&&right.Visible,
             "default split PQ versus current");
         Snapshot(root,"comparison");
+        Check(histL.identity&&histL.curve.SequenceEqual(Enumerable.Range(0,1024))&&
+            !histR.identity&&histR.curve==initial.line,"PQ identity and output overlay");
+        lang.SelectedIndex=3;
+        Snapshot(root,"comparison-en");
+        if(args.Length>5) {
+            var listing=Directory.CreateDirectory(Path.Combine(root,"listing")).FullName;
+            string[] locales={"zh-CN","zh-TW","en-US","ja-JP","ko-KR","de-DE","fr-FR","es-ES"};
+            for(int i=0;i<locales.Length;i++) {
+                lang.SelectedIndex=i+1;
+                Snapshot(listing,locales[i]);
+            }
+        }
+        lang.SelectedIndex=1;
         Check(!title.Bounds.IntersectsWith(resolution.Bounds) && !resolution.Bounds.IntersectsWith(other.Bounds) &&
             resolution.Width>Ink.Width(resolution.Text,resolution.Font),"Dimensions between filename and open buttons");
         Check(!after.Bounds.IntersectsWith(left.Bounds)&&!right.Bounds.IntersectsWith(expand.Bounds),
@@ -228,11 +244,35 @@ internal sealed partial class Studio {
               single.rendered==initial&&engine.output==output,"split selectors independent of export");
         output=null;
         manual.PerformClick();await currentTask;
-        peak.SelectedIndex=0;await currentTask;
+        var prevLeft=canvas.LeftImage;
+        var prevRight=canvas.RightImage;
+        var prevHist=histR.values;
+        int resizes=0,disabled=0;
+        EventHandler resized=(s,e)=>resizes++;
+        EventHandler enabled=(s,e)=>disabled++;
+        options.SizeChanged+=resized;
+        type.EnabledChanged+=enabled;
+        peak.SelectedIndex=0;
+        bool retained=canvas.LeftImage==prevLeft&&canvas.RightImage==prevRight&&histR.values==prevHist&&canvas.note==null;
+        bool busyPreview=working;
+        await currentTask;
+        options.SizeChanged-=resized;
+        type.EnabledChanged-=enabled;
+        Check((!busyPreview||retained)&&resizes==0&&disabled==0,
+            $"Peak change retains both previews and stable controls (retained={retained}, viewport resizes={resizes}, state toggles={disabled})");
         Check(!hint.Visible&&LeftCurve.peak==613&&RightCurve.peak==613&&CurrentCurve().peak==613&&
             LeftCurve.type==1&&RightCurve.type==2&&canvas.RightImage==frames[RightCurve],
             "Manual peak change updates both comparison types");
         Snapshot(root,"manual");
+        Check(histL.curve==LeftCurve.line&&histR.curve==RightCurve.line&&histL.curve!=histR.curve&&
+            !histL.identity&&!histR.identity,"Per-side histogram overlays follow the current peak");
+        peak.SelectedIndex=1;
+        peak.SelectedIndex=2;
+        peak.SelectedIndex=3;
+        await currentTask;
+        Check(!working&&run.Enabled&&single.rendered.peak==696&&histL.curve==LeftCurve.line&&
+            histR.curve==RightCurve.line&&canvas.RightImage==frames[RightCurve]&&
+            canvas.LeftImage==frames[LeftCurve],"Rapid changes commit only the newest pair of curves");
         left.SelectedIndex=4;await currentTask;
         type.SelectedIndex=1;await currentTask;
         peak.SelectedIndex=peak.Count-1;await currentTask;
@@ -258,6 +298,7 @@ internal sealed partial class Studio {
             type.SelectedIndex=mode==Model.Windows?3:4;await currentTask;
             Check(single.rendered==mode&&canvas.RightImage==frames[mode]&&engine.output!=null&&run.Enabled,
                 "system rendering "+mode.Name);
+            Check(histR.curve==(mode==Model.Windows?engine.line:null),"System curve availability "+mode.Name);
         }
         auto.PerformClick();await currentTask;
         Check(!isManual&&single.rendered.type==1&&engine.output!=null,"return to camera");
@@ -269,9 +310,20 @@ internal sealed partial class Studio {
         }
         int providerId=choice.provider;
         int workers=Math.Min(2,engine.threads);
+        resizes=disabled=0;
+        int repaints=0;
+        InvalidateEventHandler repaint=(s,e)=>repaints++;
+        canvas.Invalidated+=repaint;
+        options.SizeChanged+=resized;
+        preset.EnabledChanged+=enabled;
         parallel.SelectedIndex=workers;await currentTask;
         preset.SelectedIndex=2;await currentTask;
         encoder.SelectedIndex=providerId+2;await currentTask;
+        canvas.Invalidated-=repaint;
+        options.SizeChanged-=resized;
+        preset.EnabledChanged-=enabled;
+        Check(resizes==0&&disabled==0&&repaints==0,
+            $"Encoder changes keep preview and layout stable (canvas invalidations={repaints}, viewport resizes={resizes}, state toggles={disabled})");
         Check(choice!=null&&choice.provider==providerId&&choice.lanes==workers&&Settings().preset==2,
             "specific encoder, quality and thread limit");
         string folderPath=Directory.CreateDirectory(Path.Combine(root,"导出 test")).FullName;
@@ -291,6 +343,14 @@ internal sealed partial class Studio {
         run.PerformClick();await currentTask;
         Check(saved[0]==Path.ChangeExtension(firstPass[0],null)+"_2.heif"&&File.Exists(saved[0])&&
               File.ReadAllBytes(firstPass[0]).SequenceEqual(firstBytes),"collision preserves existing file");
+        int beforeClear=encodes;
+        manual.PerformClick();await currentTask;
+        peak.SelectedIndex=0;
+        clear.PerformClick();
+        run.PerformClick();
+        await currentTask;
+        Check(files.Length==0&&encodes==beforeClear,"Clear during preview cannot export the outgoing photo");
+        await ResetSettings();
 
         string badInput=Path.Combine(root,"invalid.HIF");
         File.WriteAllBytes(badInput,new byte[]{1,2,3});
@@ -349,5 +409,6 @@ internal sealed partial class Studio {
             "no partial outputs");
         Check(Enumerable.Range(0,2).All(i=>File.ReadAllBytes(inputs[i]).SequenceEqual(original[i])),
             "source bytes unchanged");
+        await CheckSourceSnapshot(root,inputs);
     }
 }

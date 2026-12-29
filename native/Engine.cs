@@ -54,16 +54,31 @@ internal sealed class Engine {
     readonly Dictionary<string,Choice> timings = new Dictionary<string,Choice>();
     int Workers(int lanes) => lanes>0 ? Math.Min(lanes,threads) : threads;
     bool active;
+    internal bool missingMediaFoundation,missingNative;
     Request image;
     int w,h,columns;
     ushort[][] tiles;
+    byte[] original;
     internal ushort[] output;
     internal string path;
     internal Action<int,int> progress = delegate {};
     internal CancellationToken token;
 
     internal object Caps() {
-        if (!active) active = MFStartup(0x20070,0) >= 0;
+        try {
+            if (!active) active = MFStartup(0x20070,0) >= 0;
+            if (active)return Probe();
+        } catch(Exception e) when(e is DllNotFoundException || e is BadImageFormatException || e is EntryPointNotFoundException) {
+            // No Media Foundation on some Windows N installations. A partial
+            // portable extraction instead fails on the first PQ.Native call.
+        }
+        missingMediaFoundation=!active;
+        missingNative=active;
+        dec=enc=enc8=0;
+        providers.Clear();
+        return new {dec,enc,enc8,threads,line,providers};
+    }
+    object Probe() {
         dec = active && PQCheckLicense()==1 ? PQDecCaps() : 0;
         int caps = (dec&1) != 0 ? PQEncCaps() : 0;
         enc = caps&63;
@@ -153,9 +168,12 @@ internal sealed class Engine {
     }
     internal void Close() {
         Clear();
-        if (active) { PQEncClose(); MFShutdown(); active=false; }
+        if (active) {
+            try {if(!missingNative)PQEncClose();}
+            finally {MFShutdown();active=false;}
+        }
     }
-    internal void Clear() { image=null; tiles=null; output=null; path=null; }
+    internal void Clear() { image=null; tiles=null; original=null; output=null; path=null; }
     static void Require(bool ok, string reason="format") {
         if (!ok) throw new InvalidDataException(reason);
     }
@@ -169,11 +187,28 @@ internal sealed class Engine {
         });
     }
 
+    // Read a single version of the source. Keep the read handle open while
+    // recording file times so that a writer can't replace it between reads.
+    internal static byte[] ReadSource(string path,out DateTime createdUtc,out DateTime modifiedUtc) {
+        using(var stream=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read))
+        using(var reader=new BinaryReader(stream)) {
+            long size=stream.Length;
+            Require(size>0 && size<=512*1024*1024);
+            createdUtc=File.GetCreationTimeUtc(path);
+            modifiedUtc=File.GetLastWriteTimeUtc(path);
+            var data=reader.ReadBytes((int)size);
+            Require(data.Length==size);
+            return data;
+        }
+    }
+
     // Input table: [little endian byte count, independent Annex B tile] repeated.
     // Validate all offsets before a worker can see a pointer.
-    internal void Load(Request r, string source, byte[] bytes) {
+    internal void Load(Request r, string source, byte[] bytes, byte[] originalFile=null) {
         Clear();
         Require((dec&1)!=0 && PQCheckLicense()==1,"codec");
+        // EngineCheck supplies raw tiles without an enclosing Heif object.
+        if(originalFile==null && r.type<=0) originalFile=ReadSource(source,out _,out _);
         int tw=r.tw, th=r.th, a=r.width, b=r.height, c=r.chroma;
         Require(new[]{tw,th,a,b}.All(x=>x>0 && x<=32768) && (long)a*b<=100000000 &&
             (long)tw*th<=100000000 && r.orientation>=1 && r.orientation<=8);
@@ -205,7 +240,7 @@ internal sealed class Engine {
                 Require(hr==0,"decode:"+hr.ToString("X8"));
             },true);
         } finally { pin.Free(); }
-        tiles=planes; path=source; image=r;
+        tiles=planes; path=source; image=r; original=originalFile;
     }
 
     internal byte[] Render(Request r) {
@@ -214,11 +249,11 @@ internal sealed class Engine {
         var rgb = new ushort[w*h*3];
         if (r.type<=0) {
             int mode=1-r.type;
-            Require((dec&(1<<mode))!=0 && new FileInfo(path).Length<=512*1024*1024,"windows");
-            byte[] file=File.ReadAllBytes(path);
-            var pin=GCHandle.Alloc(file,GCHandleType.Pinned);
+            // Windows and Canon must render the same file that owns the EXIF.
+            Require((dec&(1<<mode))!=0 && original!=null,"windows");
+            var pin=GCHandle.Alloc(original,GCHandleType.Pinned);
             try {
-                int hr=PQDecode(pin.AddrOfPinnedObject(),file.Length,w,h,image.chroma,mode,rgb);
+                int hr=PQDecode(pin.AddrOfPinnedObject(),original.Length,w,h,image.chroma,mode,rgb);
                 Require(hr==0,"windows:"+hr.ToString("X8"));
             } finally { pin.Free(); }
         } else {

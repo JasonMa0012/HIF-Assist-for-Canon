@@ -1,0 +1,21 @@
+[English](../README.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja-JP.md) · [한국어](README.ko-KR.md) · **Deutsch** · [Français](README.fr-FR.md) · [Español](README.es-ES.md)
+
+# HIF Assist for Canon
+
+Konvertiert **HDR-PQ-HEIF**-Fotos (`.HIF`) direkt aus Canon-Kameras in SDR. Ziel ist die Farbwiedergabe der kamerainternen **HDR-Anzeigehilfe**.
+
+**[Download für Windows x64 · v0.1.1](https://github.com/JasonMa0012/HIF-Assist-for-Canon/releases/download/v0.1.1/HIF-Assist-for-Canon-v0.1.1-win-x64.zip)**
+
+Windows 10 (2004+) / 11 · .NET Framework 4.8+
+
+ZIP vollständig entpacken und `HIF Assist for Canon.exe` öffnen. Zum Lesen von HIF ist die ggf. kostenpflichtige [HEVC-Erweiterung von Microsoft](https://support.microsoft.com/de-de/windows/apps/photos/photos-app-video-editor-error-can-t-view-this-file-type) erforderlich.
+
+1. Kameramodell auswählen und Fotos ins Fenster ziehen.
+2. Unter **Vergleich** das PQ-Original mit der SDR-Vorschau vergleichen.
+3. Standard ist HEIF mit 10 Bit. Alternativ stehen HEIF mit 8 Bit, JPG und PNG zur Wahl. Die Stapelverarbeitung startet mit **Alle exportieren**.
+
+![Vergleich von PQ und SDR](comparison-en.png)
+
+Fotos bleiben auf dem PC. GPS-Daten können erhalten bleiben. Die HEIF-Optionen hängen von Hardware und Treibern ab.
+
+Unabhängig entwickelt. Die Farbwiedergabe wurde noch nicht auf allen Kameradisplays geprüft. [Farbtests](../tests/canon.md) · [Build](BUILD.md) · [MIT](../LICENSE)

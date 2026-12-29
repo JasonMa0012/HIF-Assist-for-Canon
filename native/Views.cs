@@ -354,18 +354,65 @@ internal sealed class Canvas : Surface {
 }
 
 internal sealed class Graph : Surface {
-    public int[] values;
-    public bool histogram;
+    public int[] values,curve;
+    public bool histogram,identity;
     public string title,unit;
-    // Both axes describe the internal PQ and SDR 10-bit code values,
-    // before the file encoder converts the result to its output precision.
     static readonly int[] codes={0,256,512,768,1023};
-    void DrawCurve(Graphics g,int pad) {
+    static readonly Color[] colors={Color.FromArgb(240,66,87),Color.FromArgb(27,197,118),Color.FromArgb(75,132,255)};
+    Color LineColor=>identity?Ink.Text:Ink.Pink;
+    float Stroke=>Math.Max(1.6f,Font.Size*.12f);
+
+    static string CountLabel(int n) {
+        if(n<1000)return n.ToString();
+        return n<999500?(n/1000d).ToString("0.#")+"K":(n/1000000d).ToString("0.##")+"M";
+    }
+    void DrawHeader(Graphics g,int pad,bool overlay) {
+        int end=Width-pad,h=Font.Height+1;
+        if(overlay) {
+            int label=Ink.Width("10 bit",Font)+1;
+            end-=label;
+            Ink.Label(g,"10 bit",Font,new Rectangle(end,pad,label,h),LineColor);
+            using(var pen=new Pen(LineColor,Stroke))
+                g.DrawLine(pen,end-2*pad,pad+h/2,end-pad/2,pad+h/2);
+            end-=3*pad;
+        }
+        string legend=histogram?unit+" · px":unit;
+        int width=Ink.Width(legend,Font)+1;
+        Ink.Label(g,legend,Font,new Rectangle(end-width,pad,width,h),Ink.Muted,TextFormatFlags.Right);
+        Ink.Label(g,title,Font,new Rectangle(pad,pad,Math.Max(1,end-width-2*pad),h),Ink.Text);
+    }
+    void DrawHistogram(Graphics g,Rectangle plot,int peak) {
+        var pts=new PointF[258];
+        pts[0]=new Point(plot.Left,plot.Bottom);pts[257]=new Point(plot.Right,plot.Bottom);
+        for(int c=0;c<3;c++) {
+            for(int i=0;i<256;i++) {
+                // Each PQAnalyze bucket spans four adjacent 10-bit codes.
+                float x=plot.Left+(4*i+1.5f)*plot.Width/1023f;
+                float y=plot.Bottom-plot.Height*(float)Math.Sqrt(values[c*256+i]/(double)peak);
+                pts[i+1]=new PointF(x,y);
+            }
+            using(var b=new SolidBrush(Color.FromArgb(78,colors[c])))g.FillPolygon(b,pts);
+            using(var p=new Pen(Color.FromArgb(210,colors[c]),Math.Max(1,Font.Size/16f)))g.DrawLines(p,pts);
+        }
+    }
+    protected override void OnPaint(PaintEventArgs e) {
+        var g=e.Graphics;g.Clear(Ink.Panel);
+        int pad=Math.Max(7,Font.Height/2);
+        if(Width<2*pad+2||Height<Font.Height+3*pad)return;
+        Ink.FillRound(g,ClientRectangle,Font.Height/2,Ink.Well);
+        bool overlay=histogram&&curve!=null;
+        DrawHeader(g,pad,overlay);
+        if(histogram&&values==null)return;
+        int peak=histogram?Math.Max(1,values.Max()):1023;
         using(var font=new Font(Font.FontFamily,Font.Size*.88f,FontStyle.Regular,GraphicsUnit.Pixel))
         using(var grid=new Pen(Ink.Edge,Math.Max(1,Font.Size/16f))) {
             int label=Ink.Width("1023",font)+2;
-            int x0=pad+label+pad/2,x1=Width-pad-label/2;
-            int y0=Height-pad-font.Height-pad/3,y1=pad+Font.Height+font.Height/2+2;
+            // Counts use a square-root scale to show sparse bins. Invert it
+            // for the left labels. The right curve axis always stays linear.
+            // A fixed gutter keeps the plotted area still when curves change.
+            int left=histogram?Ink.Width("99.99M",font)+2:label;
+            int x0=pad+left+pad/2,x1=Width-pad-(overlay?label+pad/2:label/2);
+            int y0=Height-pad/2-font.Height-font.Height/2,y1=pad+Font.Height+font.Height/2+2;
             if(x1<=x0||y0<=y1)return;
             float X(float code)=>x0+code*(x1-x0)/1023f;
             float Y(float code)=>y0-code*(y0-y1)/1023f;
@@ -374,46 +421,25 @@ internal sealed class Graph : Surface {
                 int x=(int)Math.Round(X(codes[i])),y=(int)Math.Round(Y(codes[i]));
                 g.DrawLine(grid,x,y0,x,y1);g.DrawLine(grid,x0,y,x1,y);
                 string code=codes[i].ToString();
-                Ink.Label(g,code,font,new Rectangle(x-label/2,y0+pad/3,label,font.Height),
+                Ink.Label(g,code,font,new Rectangle(x-label/2,y0+font.Height/2,label,font.Height),
                           Ink.Muted,TextFormatFlags.HorizontalCenter);
-                if(i%every==0)
-                    Ink.Label(g,code,font,new Rectangle(pad,y-font.Height/2,label,font.Height),
+                if(i%every!=0)continue;
+                double fraction=codes[i]/1023d;
+                int count=(int)Math.Round(peak*fraction*fraction);
+                if(!histogram||i==0||i==codes.Length-1||count>0&&count<peak)
+                    Ink.Label(g,histogram?CountLabel(count):code,font,new Rectangle(pad,y-font.Height/2,left,font.Height),
                               Ink.Muted,TextFormatFlags.Right);
+                if(overlay)Ink.Label(g,code,font,new Rectangle(x1+pad/2,y-font.Height/2,label,font.Height),LineColor);
             }
-            grid.DashStyle=DashStyle.Dash;g.DrawLine(grid,x0,y0,x1,y1);
-            if(values==null||values.Length<2)return;
+            if(!histogram){grid.DashStyle=DashStyle.Dash;g.DrawLine(grid,x0,y0,x1,y1);}
             g.SmoothingMode=SmoothingMode.AntiAlias;
-            var pts=new PointF[values.Length];
-            for(int i=0;i<pts.Length;i++)pts[i]=new PointF(X(i*1023f/(pts.Length-1)),Y(values[i]));
-            using(var pen=new Pen(Ink.Pink,Math.Max(1.6f,Font.Size*.12f)))g.DrawLines(pen,pts);
-        }
-    }
-    protected override void OnPaint(PaintEventArgs e) {
-        var g=e.Graphics;g.Clear(Ink.Panel);
-        Ink.FillRound(g,ClientRectangle,Font.Height/2,Ink.Well);
-        int pad=Math.Max(7,Font.Height/2),width=Width-2*pad,top=Font.Height+2*pad;
-        int h=Height-pad-top;
-        if(width<2||h<5)return;
-        Ink.Label(g,title,Font,new Rectangle(pad,pad,width*2/3,Font.Height+1),Ink.Text);
-        Ink.Label(g,unit,Font,new Rectangle(pad,pad,width,Font.Height+1),Ink.Muted,TextFormatFlags.Right);
-        if(!histogram){DrawCurve(g,pad);return;}
-        using(var pen=new Pen(Ink.Edge)) {
-            for(int i=0;i<=4;++i) {
-                int x=pad+width*i/4,y=top+h*i/4;
-                g.DrawLine(pen,x,top,x,top+h);g.DrawLine(pen,pad,y,pad+width,y);
-            }
-        }
-        if(values==null)return;
-        g.SmoothingMode=SmoothingMode.AntiAlias;
-        int max=Math.Max(1,values.OrderByDescending(i=>i).ElementAt(6));
-        Color[] colors={Color.FromArgb(240,66,87),Color.FromArgb(27,197,118),Color.FromArgb(75,132,255)};
-        for(int c=0;c<3;c++) {
-            var pts=new PointF[258];
-            pts[0]=new Point(pad,top+h);pts[257]=new Point(pad+width,top+h);
-            for(int i=0;i<256;i++) pts[i+1]=new PointF(pad+i*width/255f,
-                top+h*(1-(float)Math.Sqrt(Math.Min(1,values[c*256+i]/(double)max))));
-            using(var b=new SolidBrush(Color.FromArgb(78,colors[c])))g.FillPolygon(b,pts);
-            using(var p=new Pen(Color.FromArgb(210,colors[c]),1.2f))g.DrawLines(p,pts);
+            if(histogram)DrawHistogram(g,Rectangle.FromLTRB(x0,y1,x1,y0),peak);
+            var line=histogram?curve:values;
+            if(line==null||line.Length<2)return;
+            var pts=new PointF[line.Length];
+            for(int i=0;i<pts.Length;i++)pts[i]=new PointF(X(i*1023f/(pts.Length-1)),Y(line[i]));
+            if(overlay)using(var edge=new Pen(Color.FromArgb(180,Ink.Well),Stroke*2))g.DrawLines(edge,pts);
+            using(var pen=new Pen(LineColor,Stroke))g.DrawLines(pen,pts);
         }
     }
 }

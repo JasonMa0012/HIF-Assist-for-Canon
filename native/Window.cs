@@ -200,6 +200,7 @@ internal sealed partial class Studio : Form {
         foreach(var c in new[]{other,more,reset,guide,expand,before,after,compare})tip.SetToolTip(c,c.Text);
         tip.SetToolTip(codecGuide,T("微软官方指南 · 安装 HEIF 和 HEVC 扩展后重新启动应用"));
         tip.SetToolTip(curvePlot,T("中性灰阶输入和输出的 10 位码值"));
+        foreach(var hist in new[]{histL,histR})tip.SetToolTip(hist,T("横轴为码值，左轴为每组像素数（平方根刻度），右轴为曲线输出码值"));
         binding=false;
         if(!working)RefreshList();
         UpdateState();
@@ -304,7 +305,7 @@ internal sealed partial class Studio : Form {
         Place(other,otherX,9,otherW,34,!empty);
         Place(more,moreX,9,moreW,34,!empty);
         Place(clear,sw-47,9,34,34,!empty);
-        int hist=Math.Max(100,Math.Min(154,sh/5));
+        int hist=Math.Max(110,Math.Min(164,sh/5+6));
         bool split=one&&canvas.view==1;
         int bw=Logical(Ink.Width(before.Text,normal))+43,cw=Logical(Ink.Width(compare.Text,normal))+43;
         int aw=Logical(Ink.Width(after.Text,normal))+43,ew=Logical(Ink.Width(expand.Text,normal))+47;

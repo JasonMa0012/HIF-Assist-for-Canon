@@ -34,6 +34,17 @@ try {
     }
     if (!$SkipBuild) { & "$PSScriptRoot\windows.ps1" -Test }
     Invoke-Checked '.\tmp\native\PickerCheck.exe' @()
+    $partial=New-Item -Path "$test\partial" -ItemType Directory
+    Copy-Item -LiteralPath '.\dist\HIF Assist for Canon\HIF Assist for Canon.exe' -Destination $partial.FullName
+    $partialReport="$test\missing-native.json"
+    $process=Start-Process -FilePath "$partial\HIF Assist for Canon.exe" -WorkingDirectory $partial.FullName -WindowStyle Hidden -PassThru -ArgumentList "--self-test `"$partialReport`""
+    try {
+        if (!$process.WaitForExit(30000)) { $process.Kill(); throw 'Missing native library test timed out' }
+        $result=Get-Content -LiteralPath $partialReport -Raw -Encoding UTF8 | ConvertFrom-Json
+        if ($process.ExitCode -ne 0 -or !$result.passed -or !$result.missingNative -or $result.converted) {
+            throw 'Incomplete portable install was not handled safely'
+        }
+    } finally { $process.Dispose() }
     Invoke-Checked 'node' @('tests/canon_test.cjs')
     Invoke-Checked 'node' @('tests/options_test.cjs')
     Invoke-Checked 'node' @('tests/reader_test.cjs','--fixtures',"$test\fixtures")

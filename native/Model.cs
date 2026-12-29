@@ -97,12 +97,12 @@ internal sealed class OutputSettings {
         return stem+"."+format;
     }
 
-    public string Write(int index,string path,Heif source,byte[] encoded) {
-        string dir=folder??Path.GetDirectoryName(path);
-        string name=FileName(index,path,source);
+    public string Write(Photo photo,byte[] encoded) {
+        string dir=folder??Path.GetDirectoryName(photo.path);
+        string name=FileName(photo.index,photo.path,photo.source);
         if(name==null) throw new InvalidDataException("name");
         string stem=Path.GetFileNameWithoutExtension(name);
-        byte[] file=format=="heif"?source.Write(encoded,chroma,true,bits):encoded;
+        byte[] file=format=="heif"?photo.source.Write(encoded,chroma,true,bits):encoded;
         if(file.Length<12 || (format=="heif"&&BitConverter.ToUInt32(file,4)!=0x70797466))
             throw new InvalidDataException("format");
         string temp=Path.Combine(dir,".pqs-"+Guid.NewGuid().ToString("N")+".tmp");
@@ -111,8 +111,8 @@ internal sealed class OutputSettings {
             using(var stream=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None)) {
                 created=true; stream.Write(file,0,file.Length);
             }
-            File.SetCreationTimeUtc(temp,File.GetCreationTimeUtc(path));
-            File.SetLastWriteTimeUtc(temp,File.GetLastWriteTimeUtc(path));
+            File.SetCreationTimeUtc(temp,photo.createdUtc);
+            File.SetLastWriteTimeUtc(temp,photo.modifiedUtc);
             for(int n=1;n<=10000;++n) {
                 string target=Path.Combine(dir,n==1?name:stem+"_"+n+"."+format);
                 if(Directory.Exists(target)) continue;
@@ -126,18 +126,20 @@ internal sealed class OutputSettings {
 
 internal sealed class Photo {
     internal readonly string path;
+    internal readonly DateTime createdUtc,modifiedUtc;
     internal readonly Heif source;
     internal readonly int index,w,h;
     internal Curve rendered;
     internal Photo(Engine engine,int index,string path,int lanes) {
         this.path=path; this.index=index;
-        if(new FileInfo(path).Length>512*1024*1024) throw new InvalidDataException("format");
-        source=Heif.Read(File.ReadAllBytes(path));
+        var original=Engine.ReadSource(path,out createdUtc,out modifiedUtc);
+        source=Heif.Read(original);
         w=source.orientation>4?source.height:source.width;
         h=source.orientation>4?source.width:source.height;
         var load=new Request {index=index,width=source.width,height=source.height,orientation=source.orientation,
             tw=source.tw,th=source.th,chroma=source.chroma,full=source.full,lanes=lanes};
-        engine.Load(load,path,source.tiles);
+        engine.Load(load,path,source.tiles,original);
+        source.tiles=null; // The decoder now owns the planes, not the Annex B copy.
     }
     internal byte[] Render(Engine engine,Curve curve,int lanes,bool output,bool preview) {
         if(output) rendered=null;
@@ -154,6 +156,6 @@ internal sealed class Photo {
         byte[] encoded=settings.format=="heif" ? engine.Encode(request) :
             Raster.Encode(engine.output,w,h,source,settings.format,settings.bits,settings.compression);
         engine.token.ThrowIfCancellationRequested();
-        return settings.Write(index,path,source,encoded);
+        return settings.Write(this,encoded);
     }
 }

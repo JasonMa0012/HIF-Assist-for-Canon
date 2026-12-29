@@ -81,7 +81,8 @@ internal sealed partial class Studio {
         } catch(Exception ex) {error=ex.ToString();}
         Environment.ExitCode=error==null?0:1;
         try {
-            var report=new {passed=error==null,decoder=engine.dec,encoder=engine.enc,encoder8=engine.enc8,converted,checks,error,folder,
+            var report=new {passed=error==null,decoder=engine.dec,encoder=engine.enc,encoder8=engine.enc8,
+                            engine.missingMediaFoundation,engine.missingNative,converted,checks,error,folder,
                             outputs,reads,encodes,provider=ProviderName(),chroma=Chroma,lanes=choice?.lanes};
             using(var stream=new FileStream(args[1],FileMode.CreateNew,FileAccess.Write))
             using(var writer=new StreamWriter(stream)) writer.Write(new JavaScriptSerializer().Serialize(report));

@@ -1,0 +1,21 @@
+[English](../README.md) · [简体中文](README.zh-CN.md) · **繁體中文** · [日本語](README.ja-JP.md) · [한국어](README.ko-KR.md) · [Deutsch](README.de-DE.md) · [Français](README.fr-FR.md) · [Español](README.es-ES.md)
+
+# HIF Assist for Canon
+
+將 Canon 相機直出的 **HDR PQ HEIF** 相片（`.HIF`）轉成 SDR 相片，目標是重現相機開啟 **HDR 檢視輔助** 時的色彩。
+
+**[下載 Windows x64 可攜版 · v0.1.1](https://github.com/JasonMa0012/HIF-Assist-for-Canon/releases/download/v0.1.1/HIF-Assist-for-Canon-v0.1.1-win-x64.zip)**
+
+Windows 10 (2004+) / 11 · .NET Framework 4.8+
+
+完整解壓縮後執行 `HIF Assist for Canon.exe`。讀取 HIF 需要 [Microsoft HEVC 視訊擴充功能](https://support.microsoft.com/zh-tw/windows/apps/photos/photos-app-video-editor-error-can-t-view-this-file-type)，可能需另購。
+
+1. 選擇相機型號，拖入相片。
+2. 按「比較」，拖動分隔線檢視原始 PQ 與 SDR 效果。
+3. 按「匯出」。預設輸出 10 位元 HEIF，也可選 8 位元 HEIF、JPG 或 PNG。多張相片會在按「全部匯出」後才開始轉換。
+
+![PQ 與 SDR 比較](comparison-en.png)
+
+相片只在本機處理。匯出檔案可能保留 GPS 資訊。HEIF 編碼選項取決於硬體與驅動程式。
+
+本工具為獨立開發，尚未逐一核對各機型的顯示效果。 [色彩驗證](../tests/canon.md) · [建置](BUILD.md) · [MIT](../LICENSE)
