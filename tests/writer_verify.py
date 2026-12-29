@@ -1,8 +1,4 @@
-"""Compare the browser HEIC writer with raw Annex B samples or existing SDR HEICs.
-
-python -B tests/writer_verify.py --kvz tmp/web-build
-python -B tests/writer_verify.py existing-tiled-sdr.heic
-"""
+"""Independent check of the HEIF grid and the 10-bit output bitstream."""
 import argparse
 import hashlib
 import io
@@ -12,7 +8,7 @@ import sys
 from pathlib import Path
 
 import av
-import numpy as np
+
 import pillow_heif
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -124,32 +120,8 @@ def roundtrip(path):
     assert sum(1 for _ in planes(io.BytesIO(output), chroma=chroma)) == len(tiles)
     print(path.name, size, chroma, len(tiles), "tiles, identical 10-bit RGB after remux")
 
-
-def kvz(directory, number, chroma):
-    source = directory / f"kvz-{number}"
-    yuv = np.fromfile(source.with_suffix(".yuv"), dtype="<u2")
-    nal = source.with_suffix(".hevc").read_bytes()
-    # Force clipping by the grid on both axes.
-    output = encode(2046, 1722, 1024, 1024, chroma, [nal] * 4)
-    check(output, 2046, 1722, chroma, 4)
-    errors = []
-    for _, f in planes(io.BytesIO(output), chroma=chroma):
-        raw = np.concatenate([np.frombuffer(p, dtype="<u2").reshape(p.height, -1)[:, :p.width].ravel()
-                              for p in f.planes])
-        errors.append(int(np.max(abs(raw.astype(np.int32) - yuv))))
-    assert len(errors) == 4 and (chroma != 444 or max(errors) == 0)
-    print(chroma, "Kvazaar, 4 tiles, maximum 10-bit YUV error", max(errors))
-
-
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("files", nargs="*", type=Path)
-    parser.add_argument("--kvz", type=Path)
-    args = parser.parse_args()
-    if not args.files and not args.kvz:
-        parser.error("provide SDR HEICs or --kvz directory")
-    if args.kvz:
-        kvz(args.kvz, 2, 422)
-        kvz(args.kvz, 3, 444)
-    for file in args.files:
+    parser.add_argument("files", nargs="+", type=Path)
+    for file in parser.parse_args().files:
         roundtrip(file)

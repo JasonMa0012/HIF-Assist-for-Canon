@@ -1,5 +1,5 @@
 /* Independent numerical model of the Cinema EOS display transform.
- * A classic script, also serialized by the file:// worker. Keep all state local.
+ * Shared tables for the JS reference and native pixel transform.
  * The camera defaults are a starting point for comparison with still playback.
  */
 function initCanon() {
@@ -340,16 +340,18 @@ function initCanon() {
         -0.124547, -0.242704, 1.366763,
     ]);
 
-    // 'depth' can be 12 for numerical tests. Browser callers use 10.
-    function create(type, peak, depth = 10) {
-        if (!peaks(type).includes(peak) || (depth !== 10 && depth !== 12)) {
-            throw new RangeError('Unsupported Canon display type, peak or output depth');
-        }
-        const encode = outputCurve(type, peak);
+    // Shared by the JS reference and native per-tile workers. Never load a vendor LUT.
+    function parameters(type, peak) {
+        if (!peaks(type).includes(peak)) throw new RangeError('Unsupported Canon curve');
         const scale = type === 1 ? 1 : 519.76423 / peak;
         const coeff = n => f(Math.round(n / 4096 * scale * 1e6) / 1e6);
-        const yy = coeff(4096), rv = coeff(6040), gu = coeff(-674);
-        const gv = coeff(-2340), bu = coeff(7706);
+        const yuv = Float32Array.from([4096,6040,-674,-2340,7706], coeff);
+        return [decode, outputCurve(type, peak), yuv, gamut, appearance];
+    }
+
+    function create(type, peak, depth = 10) {
+        if (depth !== 10 && depth !== 12) throw new RangeError('Unsupported output depth');
+        const [,encode,[yy,rv,gu,gv,bu]] = parameters(type, peak);
         const [rr, rg, rb, gr, gg, gb, br, bg, bb] = gamut;
         const [ar, ag, ab, dr, dg, db, er, eg, eb] = appearance;
 
@@ -383,6 +385,6 @@ function initCanon() {
         };
     }
 
-    return {models, peaks, select, create};
+    return {models, peaks, select, create, parameters};
 }
 globalThis.Canon = initCanon();

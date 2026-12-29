@@ -1,0 +1,156 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Text;
+using System.Text.RegularExpressions;
+
+internal sealed class Curve {
+    public readonly int type, peak;
+    public readonly byte[] table;
+    public readonly int[] line;
+    public Curve(int type, int peak=0, byte[] table=null, int[] line=null) {
+        this.type=type; this.peak=peak; this.table=table; this.line=line;
+    }
+    public string Name => type==9 ? "PQ" : type==0 ? "Direct2D" : type==-1 ? "Explorer" : "Type"+type;
+}
+
+internal static class Model {
+    internal static readonly List<string> Cameras=new List<string>();
+    internal static readonly List<int> Types=new List<int>();
+    internal static readonly List<Curve> Curves=new List<Curve>();
+    internal static readonly Curve PQ=new Curve(9), Windows=new Curve(0), Shell=new Curve(-1);
+    internal static readonly Dictionary<string,string[]> Words=new Dictionary<string,string[]>();
+    internal static readonly string[] Languages={"","简体中文","繁體中文","English","日本語","한국어","Deutsch","Français","Español"};
+
+    static Model() {
+        using(var stream=typeof(Model).Assembly.GetManifestResourceStream("PQ.Model"))
+        using(var reader=new BinaryReader(new GZipStream(stream,CompressionMode.Decompress))) {
+            string text()=>Encoding.UTF8.GetString(reader.ReadBytes(reader.ReadInt32()));
+            int count=reader.ReadInt32();
+            for(int i=0;i<count;i++){Cameras.Add(text());Types.Add(reader.ReadInt32());}
+            var data=new byte[reader.ReadInt32()][];
+            for(int i=0;i<data.Length;i++) data[i]=reader.ReadBytes(reader.ReadInt32());
+            int curves=reader.ReadInt32();
+            for(int i=0;i<curves;i++) {
+                int type=reader.ReadInt32(), peak=reader.ReadInt32();
+                var table=new byte[49244];
+                int offset=0;
+                for(int p=0;p<5;p++) {
+                    var part=data[reader.ReadInt32()];
+                    Buffer.BlockCopy(part,0,table,offset,part.Length);offset+=part.Length;
+                }
+                if(offset!=table.Length) throw new InvalidDataException("model");
+                var line=data[reader.ReadInt32()];
+                Curves.Add(new Curve(type,peak,table,Enumerable.Range(0,1024).Select(k=>(int)BitConverter.ToUInt16(line,k*2)).ToArray()));
+            }
+            foreach(string row in text().Split('\n')) {
+                string[] cells=row.Split('|');
+                Words.Add(cells[0],cells);
+            }
+        }
+    }
+    internal static int Locale(CultureInfo info) {
+        if(info.TwoLetterISOLanguageName=="zh")
+            return Regex.IsMatch(info.Name,@"-(TW|Hant|HK|MO)\b",RegexOptions.IgnoreCase)?1:0;
+        int pos=Array.IndexOf(new[]{"en","ja","ko","de","fr","es"},info.TwoLetterISOLanguageName);
+        return Math.Max(0,pos)+2;
+    }
+    internal static Curve Select(int camera,int peak) {
+        int type=Types[camera];
+        if(peak==769 && type==3) type=1;
+        return Curves.Find(c=>c.type==type&&c.peak==peak) ?? Curves.First(c=>c.type==type&&c.peak==721);
+    }
+}
+
+internal sealed class OutputSettings {
+    public string template="{name}_SDR", folder;
+    public int camera,chroma=422,preset=1,mode,provider,lanes;
+    public Curve manual;
+    public Curve Resolve(Heif source)=>manual??Model.Select(camera,source?.peak??0);
+    public Request Options()=>new Request { chroma=chroma,mode=mode,provider=provider,lanes=lanes,preset=preset,rawOrientation=true };
+    internal static bool Fallback(int flags,int chroma,int mode,int provider) =>
+        chroma==422 && mode!=1 && provider==0 && (flags&18)==0 && (flags&8)!=0;
+
+    static readonly Regex Parameters=new Regex(@"\{(name|camera|curve|peak|n)\}");
+    static readonly Regex Reserved=new Regex(@"^(CON|NUL|AUX|PRN|COM[0-9¹²³]|LPT[0-9¹²³])(\.|$)",RegexOptions.IgnoreCase);
+    public string FileName(int index,string path,Heif source) {
+        Curve curve=Resolve(source);
+        string model=manual!=null&&!String.IsNullOrWhiteSpace(source?.model)?
+            Regex.Replace(source.model,@"^Canon\s+","",RegexOptions.IgnoreCase):Model.Cameras[camera];
+        string stem=Regex.Replace(template.Trim(),@"\.heif$","",RegexOptions.IgnoreCase);
+        if(Parameters.Replace(stem,"").IndexOfAny(new[]{'{','}'})>=0) return null;
+        stem=Parameters.Replace(stem,m=>{
+            switch(m.Groups[1].Value) {
+                case "name": return Path.GetFileNameWithoutExtension(path);
+                case "camera":return Regex.Replace(model,@"[\\/:*?""<>|\x00-\x1f]","_");
+                case "curve":return curve.Name;
+                case "peak":return curve.peak==0?"NA":curve.peak.ToString(CultureInfo.InvariantCulture);
+                default:return (index+1).ToString("D3",CultureInfo.InvariantCulture);
+            }
+        }).Trim();
+        if(stem.Length==0||stem.Length>230||stem.EndsWith(".")||Reserved.IsMatch(stem)||
+           stem.IndexOfAny(Path.GetInvalidFileNameChars())>=0) return null;
+        return stem+".heif";
+    }
+
+    public string Write(int index,string path,Heif source,byte[] encoded) {
+        string dir=folder??Path.GetDirectoryName(path);
+        string name=FileName(index,path,source);
+        if(name==null) throw new InvalidDataException("name");
+        string stem=Path.GetFileNameWithoutExtension(name);
+        byte[] file=source.Write(encoded,chroma,true);
+        if(file.Length<12||BitConverter.ToUInt32(file,4)!=0x70797466) throw new InvalidDataException("format");
+        string temp=Path.Combine(dir,".pqs-"+Guid.NewGuid().ToString("N")+".tmp");
+        bool created=false;
+        try {
+            using(var stream=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None)) {
+                created=true; stream.Write(file,0,file.Length);
+            }
+            File.SetCreationTimeUtc(temp,File.GetCreationTimeUtc(path));
+            File.SetLastWriteTimeUtc(temp,File.GetLastWriteTimeUtc(path));
+            for(int n=1;n<=10000;++n) {
+                string target=Path.Combine(dir,n==1?name:stem+"_"+n+".heif");
+                if(Directory.Exists(target)) continue;
+                try {File.Move(temp,target);created=false;return target;}
+                catch(IOException) when(File.Exists(target)) {}
+            }
+            throw new IOException();
+        } finally { if(created) File.Delete(temp); }
+    }
+}
+
+internal sealed class Photo {
+    internal readonly string path;
+    internal readonly Heif source;
+    internal readonly int index,w,h;
+    internal Curve rendered;
+    internal Photo(Engine engine,int index,string path,int lanes) {
+        this.path=path; this.index=index;
+        if(new FileInfo(path).Length>512*1024*1024) throw new InvalidDataException("format");
+        source=Heif.Read(File.ReadAllBytes(path));
+        w=source.orientation>4?source.height:source.width;
+        h=source.orientation>4?source.width:source.height;
+        var load=new Request {index=index,width=source.width,height=source.height,orientation=source.orientation,
+            tw=source.tw,th=source.th,chroma=source.chroma,full=source.full,lanes=lanes};
+        engine.Load(load,path,source.tiles);
+    }
+    internal byte[] Render(Engine engine,Curve curve,int lanes,bool output,bool preview) {
+        if(output) rendered=null;
+        var result=engine.Render(new Request {index=index,type=curve.type,lanes=lanes,table=curve.table,
+                                              output=output,preview=preview});
+        if(output) rendered=curve;
+        return result;
+    }
+    internal string Export(Engine engine, OutputSettings settings) {
+        Curve curve=settings.Resolve(source);
+        if(rendered!=curve) Render(engine,curve,settings.lanes,true,false);
+        var request=settings.Options();
+        request.index=index;
+        byte[] encoded=engine.Encode(request);
+        engine.token.ThrowIfCancellationRequested();
+        return settings.Write(index,path,source,encoded);
+    }
+}

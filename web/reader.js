@@ -1,4 +1,4 @@
-// HEIF still images. Self-contained so the page can also install it in its worker.
+// Parse HEIF metadata, returning independent HEVC tiles for Media Foundation.
 function initReader() {
   "use strict";
 

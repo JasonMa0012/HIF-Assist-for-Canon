@@ -10,6 +10,10 @@ node_modules/
 *.HIF
 *.heic
 *.HEIC
+*.heif
+*.HEIF
+!/tests/charts/01_PQ.HIF
+!/tests/charts/03_verify.HIF
 *.CR3
 *.FIR
 *.dll

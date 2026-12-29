@@ -1,66 +1,74 @@
-# PQ Studio
+# HIF Assist for Canon
 
-在浏览器中把佳能 HDR PQ 照片转换成 **10 位 SDR HEIF**，保留 HDR 查看帮助的色彩观感。支持单张预览与整批处理。解码、颜色变换、编码和 ZIP 打包都在本机完成，不需要账户、上传服务、佳能软件或浏览器插件。
+HIF Assist for Canon 是一款独立开发的 Windows 工具，可将佳能相机拍摄的 HDR PQ 照片批量转成 10 位 SDR HEIF。支持 18 款机型预设、20 组查看帮助曲线、Windows 系统渲染、左右对比及全图 RGB 直方图。
 
-## 使用
+![HIF Assist for Canon 深色界面](docs/interface.png)
 
-打开 [index.html](index.html)。如果拿到的是网站压缩包，先完整解压，保留 `web/` 目录。建议使用新版桌面 Edge 或 Chrome。
+## 启动
 
-1. 在「按机型」里选择相机。默认 EOS R5 Mark II。也可以切到「手动」，从佳能的 20 组类型及峰值组合、Windows 照片或资源管理器缩略图映射中选择。
-2. 选择画质。需要直接写盘时，先点「选择输出文件夹」。不支持此功能的浏览器仍可下载文件。
-3. 拖入照片或文件夹，也可以点「选择照片」「选择文件夹」。仅导入扩展名为 HIF、HEIF、HEIC 的文件。
-4. 单张显示大图、原始 PQ 和转换后 RGB 直方图、中性灰阶曲线。切换「对比」可拖动分隔线。点「导出 HEIF」保存。多张自动进入队列逐张转换，隐藏预览和图表。可暂停、继续、单独下载或保存 ZIP。
+从源码运行时先按下文[构建](#构建与复验)，再打开 `dist/HIF Assist for Canon/HIF Assist for Canon.exe`。如已取得便携包，完整解压 `HIF-Assist-for-Canon.zip`，双击 **HIF Assist for Canon.exe**。请保留同目录下的 `PQ.Native.dll`。
 
-暂停会中止正在转换的那张，继续时从该张重新开始。批次暂停或结束后，修改设置并确认重新转换才会替换现有结果。下载前不要关闭或刷新页面。输出采用 `原文件名_SDR10.heic`，批内重名或目标目录已存在同名文件时追加编号。不同子目录中的照片合并到一个输出目录。
+应用使用 **Windows Forms 和 Windows 原生控件**，图像引擎为 x64 C++ DLL。发布版只需这两个文件，照片在本机处理。使用 Windows 10 2004 或更高版本、Windows 11 x64、.NET Framework 4.8 或更高版本、可用的微软 HEVC 视频扩展和支持相应 10 位格式的本机编码器。Windows 系统预览还需要 HEIF 图像扩展和相应系统接口。
 
-## 颜色与格式
+[商店上架及 MSIX 打包](docs/STORE.md) · [隐私政策草稿](docs/PRIVACY.md) · [虚拟机复验](docs/VM.md)
 
-| 项目 | 行为 |
+## 转换与导出
+
+1. 选择相机，默认 EOS R5 Mark II。自动模式按机型选类型，按照片 MakerNote 的峰值码值选曲线。手动模式支持指定类型、峰值或 Windows 系统渲染。
+2. 拖入照片或文件夹，也可以点「选择照片」「选择文件夹」。支持 HIF、HEIF、HEIC 中的 10 位 BT.2020 PQ 静态主图或网格，要求 nclx 9/16/9。读取全范围及视频范围 4:2:0、4:2:2 和 4:4:4，实际支持取决于解码器。
+3. 单张可看大图、直方图和中性灰阶曲线。「对比」默认左侧原始 PQ、右侧当前输出，可分别替换为任意可用曲线。对比仅改变预览和对应直方图，导出始终使用右侧设置面板的曲线。
+4. **多张只加入队列，点击「导出全部」后才读取和转换。** 每张完成后立即在目标目录写入独立临时文件，写完再改名，接着释放图像处理缓冲并读取下一张。暂停在当前照片结束后生效。取消保留已完成的文件。单张出错时其余照片继续处理。再次导出会从头处理队列。
+5. 「源文件夹」分别保存到每张照片旁边。「指定文件夹」默认使用本批第一张照片的目录，点击路径可另选目录。手动选定的路径在本次会话中保留。点击「导出 HEIF」或「导出全部」写盘。重名时追加 `_2`、`_3` 等，保留原文件。
+
+默认命名模板是 `{name}_SDR`，固定扩展名为 `.heif`。点击加号插入参数，例如 `{name}_{camera}_{curve}_{peak}_{n}`。
+
+| 参数 | 含义 |
 |---|---|
-| 输入 | HEVC 静态主图或网格，BT.2020 PQ、nclx 9/16/9、10 位，支持 4:2:0、4:2:2、4:4:4。视频范围先展开到全范围 |
-| 佳能模式 | 通过测量独立重建颜色计算。先生成 12 位 RGB，再量化至 10 位。自动模式按选定机型决定类型，按每张原片的 MakerNote 决定峰值 |
-| Windows 模式 | 模拟 Windows 照片的 SDR 显示或资源管理器缩略图的平均颜色。两者在暗部编码上有差别 |
-| 高保真，默认 | 4:4:4，HEVC 无损编码 Y′CbCr。RGB 与 Y′CbCr 互转仍有舍入 |
-| 标准 | 4:2:2，HEVC 有损压缩，体积较小。细小彩色边缘可能出现差异 |
-| 输出 | 全尺寸 10 位 HEIC，sRGB 传递函数、BT.709 原色和矩阵，nclx 1/13/1 全范围。按方向转正，不复制 EXIF、位置、旧缩略图及 HDR 标签 |
+| `{name}` | 去掉扩展名的原文件名 |
+| `{camera}` | 自动模式选定的机型，手动模式优先使用原片机型 |
+| `{curve}` | Type1、Type2、Type3、Direct2D 或 Explorer |
+| `{peak}` | 实际使用的峰值码值，Windows 模式为 NA |
+| `{n}` | 从 001 开始的序号 |
 
-预览使用 8 位显示画布，直方图按整幅 10 位 RGB 归入每通道 256 个区间。输入图显示原始 PQ 码值，不能代表 HDR 显示器的实际亮度。输出预览、直方图都取自编码前。曲线描述中性灰阶，彩色像素还会经过色域和色度变换。页面不对显示器做光学校准。
+支持简体中文、繁体中文、英语、日语、韩语、德语、法语、西班牙语。语言和明暗主题默认跟随系统，也可在右上角手动设置。
 
-### 精度与适用范围
+## 编码与并行
 
-- R5 Mark II 的 Type 3 候选观感已由机主对照机身和参考级显示器确认。网页以佳能 Cinema EOS 组件的 CPU 结果作为数值基准。机内静态照片回放代码的实现细节仍未确认。DPP 普通 SDR 导出没有用作校准目标。
-- 支持 18 个机型选项。机型默认值参考佳能桌面软件的短片处理规则，较早的机型选 Type 1，较新的选 Type 3。其他机型的静态回放观感尚未逐一实测。优先使用 MakerNote `0x404B` 的有效峰值码值，缺失或不支持时回退到 721。峰值 769 没有 Type 3 组合，自动模式保留峰值并改用 Type 1。详见[机型依据和复验方法](tests/canon.md)。
-- 20 组佳能参数各 262,144 个合成像素与原厂 CPU 组件比较，量化前的 12 位 RGB 最大通道差为 0。两张 4476 万像素横竖原片，网页编码前的 10 位 RGB 均逐值一致。高保真成片经独立解码后，Y′CbCr 逐值一致，RGB 最大差 1 个 10 位码值。
-- Windows 模式以系统 Direct2D HDR 色调映射和本机实测为依据。两种模式在随机色块上与系统软件渲染参考的最大差为 1 个 10 位码值。实拍样片相对 2048 像素 Shell 缩略图平均差约 0.50/255，相对照片窗口截图约 1.88/255。缩放、缓存、系统版本与显示配置会影响结果，未单独测量资源管理器预览窗格。
-- 只处理普通未受保护的静态图像。每张最多 512 MiB、1 亿像素、单边 32768 像素、4096 个图块。高像素照片需要充足内存。批量下载会让浏览器暂存成片，约 1.5 GB 自动分成多个独立 ZIP。大批量建议预先选择输出文件夹，处理一张写入一张。部分设备的看图软件不支持 10 位 4:4:4 或 4:2:2 HEIC。
+启动时检查当前用户的微软 HEVC 扩展、[PackageStatus](https://learn.microsoft.com/uwp/api/windows.applicationmodel.packagestatus) 的 LicenseIssue 与 VerifyIsOK，以及对应的 Media Foundation 解码器能否激活。校验失败就停用转换。编码端逐项试编码，核对实际码流的位深和色度采样。应用不附带 HEVC 编解码器、相机固件、佳能组件或厂商 LUT。系统状态检查不能替代对产品分发或专利许可的评估。
 
-## 静态发布
+不可用的采样格式、编码器和 Windows 渲染选项会置灰并说明原因。若当前 CPU、GPU 或指定设备不支持所需的格式，可先将编码器切回「自动」，再选择本机支持的色度采样。
 
-直接部署 `index.html` 和完整的 `web/`，或者使用以下命令生成可发布的 `dist/PQ-Studio.zip`。请只部署压缩包里的内容。使用 HTTPS 可启用部分浏览器的目录写入功能。页面无 CDN 请求，使用 Blob Worker 和内嵌 WebAssembly，站点策略需允许这两项。
+- **色度采样**优先 10 位 4:2:2。若本机没有通过测试的 4:2:2 编码器且 GPU 支持 10 位 4:2:0，自动选 GPU 4:2:0 并提示。还可选 4:4:4。手动指定 CPU 或具体设备时尊重选择。没有符合要求的编码器会禁用导出。
+- **编码器**可选自动、CPU、GPU 或检测到的具体编码器。自动时在同一采样、质量下用合成图块预热并测试可用提供程序，按每块耗时选择最快的实测组合。只在当前进程内缓存结果。驱动、负载和照片内容会影响实际性能。
+- **编码质量**分紧凑、标准和高质量，默认标准。向系统编码器请求的 QP 分别为 18、12、6，并提供质量提示。部分驱动会自行决定如何应用请求。三档均为有损编码，采样与压缩质量分别设置。
+- **并行度**自动时，前一个数字是解码、颜色计算、直方图的线程上限，后一个是试编码选出的图块并行度。手动可选 1 至本机逻辑处理器数，上限 16，分别限制这几个阶段。GPU 编码复用同一个硬件会话，颜色打包可并行。驱动内部线程由驱动管理。
 
-```sh
-python build/site.py
+## 色彩和限制
+
+- 构建时由 [JS 参考模型](web/canon.js) 生成数值表并压缩嵌入 EXE，原生实现按相同顺序做单精度运算。20 组曲线各 262144 个合成像素、两张 4476 万像素 R5 Mark II 原片的编码前 RGB10 与参考值逐项一致。机型默认值参考佳能短片组件的选择规则，尚未逐台对照静态照片回放。详见[机型依据和精度验证](tests/canon.md)。
+- **Windows Direct2D** 用 WIC 读取 HDR 图像，直接调用系统 [HDR Tone Map](https://learn.microsoft.com/en-us/windows/win32/direct2d/hdr-tone-map-effect)、白电平调整和 sRGB 色彩管理。优先硬件，必要时使用系统 WARP。灰阶曲线也由系统效果生成。此路径不保证复现微软「照片」应用的所有显示处理或特定显示器的观感。
+- **Windows 资源管理器** 使用当前注册的 HIF [IThumbnailProvider](https://learn.microsoft.com/en-us/windows/win32/api/thumbcache/nf-thumbcache-ithumbnailprovider-getthumbnail) 请求原始尺寸图像。仅接受正确尺寸，返回 8 位颜色后扩展至 10 位，不增加精度。该接口不返回曲线，面板不绘制推测曲线。文件管理器的缩放和缓存可能造成差异。两种系统模式都不使用实测拟合曲线。
+- 预览画布为 8 位。原始 PQ 展示码值，不能代表 HDR 屏幕亮度。RGB 直方图统计整幅编码前的 10 位像素，每通道 256 桶。预览按方向转正，导出保留原片像素方向和显示尺寸，主图为 10 位 HEIF，BT.709 原色和矩阵、sRGB 传递函数、全范围 nclx 1/13/1。
+- **导出保留原片内嵌元数据，包括 GPS 和序列号。** 直接复制 Exif、MakerNote、XMP、IPTC、缩略图、辅助项目等的原始载荷及关联，保留文件创建和修改时间。主图的网格、编码参数与 HDR 色彩信号会替换为相符的 SDR 描述。保留的原始缩略图可能仍显示 HDR 色彩，分享前请检查隐私。文件系统权限、备用数据流、外部伴随文件及数字签名有效性不在复制范围内。
+- 单张上限 512 MiB、1 亿像素、单边 32768、4096 个图块。大图和大批次需要充足内存。部分系统无法打开 10 位 4:2:2 或 4:4:4 HEIF。
+
+## 构建与复验
+
+在 Windows x64 安装 Visual Studio C++ 桌面工具、Windows SDK、.NET SDK 和 Node.js。构建不依赖 WebView2、浏览器或单独下载的编解码器。仓库中的网页文件保留用于旧版对照，当前程序入口是 [native/Studio.cs](native/Studio.cs)。只分发打包后的内容。
+
+```powershell
+.\build\windows.ps1
+.\build\store.ps1
 ```
 
-颜色代码不包含佳能或微软的可执行文件、固件、原厂查找表及示例照片。HEVC 使用两个独立的 WebAssembly 模块，分别由 [libde265](https://github.com/strukturag/libde265) 和 [Kvazaar](https://github.com/ultravideo/kvazaar) 构建。发布时保留[第三方许可与对应源码包](web/licenses/index.html)。项目与相关厂商无隶属关系。请在公开分发前另行评估所在地区和具体使用方式涉及的 HEVC 专利许可。
+完整本机测试还需 Python 3.10+、NumPy、PyAV、pillow-heif、可用的 ExifTool 和本机 HEVC 转换能力。脚本优先使用项目的 `.venv` 及 `.tools\node_modules\exiftool-vendored.exe`，也可通过 `-Python` 和 `-ExifTool` 指定。只在测试目录内生成附加 GPS、XMP 的合成样本和原片副本。
 
-## 开发与复验
-
-运行网页无需构建。重建编解码器可按许可页说明使用随附源码包，或准备 Git、Python 3.10+ 与 Emscripten 4.0.23 后运行 `python build/codecs.py`。依赖版本固定在脚本中。使用项目内的 `tmp/web-build/emsdk` 工具链时，可运行 `python build/notices.py` 更新源码包与声明。
-
-```sh
-node tests/canon_test.cjs
-node tests/windows_test.cjs
-node tests/reader_test.cjs
+```powershell
+.\build\test.ps1
+# 可选，增加真实机身样片
+.\build\test.ps1 -Photos 'D:\samples\landscape.HIF','D:\samples\portrait.HIF'
 ```
 
-完整验收需自备 HDR PQ 原片。引擎测试会在新目录保留未压缩的 10 位像素，供独立检查。Python 检查需要 NumPy、PyAV、Pillow 和 pillow-heif。浏览器测试需要 playwright-core 和 Edge，可用环境变量 `PLAYWRIGHT_PATH` 指定模块，`BROWSER_CHANNEL` 切换到 Chrome。
-
-```sh
-python tests/reader_batch.py samples/R5-Mark-II
-node tests/engine_render.cjs samples/landscape.HIF tmp/render --422
-python tests/engine_verify.py tmp/render
-node tests/browser.cjs samples/landscape.HIF samples/portrait.HIF tmp/browser
-```
-
-浏览器测试会在临时浏览器环境中检查离线本地文件和仅监听回环地址的 HTTP 静态站点。目录写入测试使用浏览器私有文件系统，不操作个人下载目录。
+- 构建发布版和独立测试版，检查数值模型、原生文件解析、拖放和延迟导出、重名保护、错误恢复、对比、直方图、编码设置、主题与多语言。在 `tmp\tests\` 的独立子目录保存原生测试 JSON、截图、源片副本和输出，这些文件可能包含隐私。
+- 用 ExifTool 比对拍摄信息，独立核对非主图项目哈希和引用，以 WIC、pillow-heif、PyAV 检查方向、颜色和真实位深。另覆盖 8 种方向和 3 种采样组合的像素排列。实际可用编码格式由机器决定。
+- 运行缺少 HEVC 的模拟及真实能力测试，用 MakeAppx 打包并解包比对，生成 `dist\HIF-Assist-for-Canon-guest.zip`。本机执行只标记为 Local，干净虚拟机必须另行执行 [Guest 测试](docs/VM.md)。

@@ -136,7 +136,7 @@ function initWriter() {
                          "图块之间的 HEVC 参数集不一致");
         hvcc = next;
       }
-      const item = concat(...payload); // Own bytes even if the encoder reuses its WASM memory.
+      const item = concat(...payload); // Keep each tile independent of its source buffer.
       parts.push(item);
       total += item.length;
     }

@@ -71,7 +71,14 @@ function fixture({single = false, transform = [], range = 128, depth = 10, trc =
   return join([92, 13], box('ftyp', 'heix', u32(0), 'mif1heix'), box('meta', u32(0), ...meta)).subarray(2);
 }
 
-const image = read(fixture());
+// Reuse the exact JS cases as native reader inputs. Zero denotes rejection,
+// 1..8 the expected orientation of the primary image after all transforms.
+const cases = [];
+function sample(bytes, orientation) {
+  cases.push({bytes, orientation});
+  return bytes;
+}
+const image = read(sample(fixture(), 6));
 assert.deepEqual([image.width, image.height, image.tileWidth, image.tileHeight,
                   image.rows, image.columns], [127, 119, 64, 64, 2, 2]);
 assert.equal(image.peak, null);
@@ -82,21 +89,29 @@ ids.forEach((id, i) => {
   const params = [32, 33, 34].map(t => [0, 0, 0, 1, 2*t, 1, t]);
   assert.deepEqual(Buffer.from(image.tile(i)), join(...params, [0, 0, 0, 1, 38, 1, id]));
 });
-assert.equal(read(fixture({single: true, range: 0})).fullRange, false);
+assert.equal(read(sample(fixture({single: true, range: 0}), 6)).fullRange, false);
 for (let i = 0; i < 4; i++) {
   const rotation = ['irot', i];
-  const orientation = (...transform) => read(fixture({transform})).orientation;
-  assert.equal(orientation(rotation), [1, 8, 3, 6][i]);
-  assert.equal(orientation(rotation, ['imir', 0]), [4, 5, 2, 7][i]);
-  assert.equal(orientation(rotation, ['imir', 1]), [2, 7, 4, 5][i]);
-  assert.equal(orientation(['imir', 1], rotation), [2, 5, 4, 7][i]);
+  const check = (expected, ...transform) =>
+    assert.equal(read(sample(fixture({transform}), expected)).orientation, expected);
+  check([1, 8, 3, 6][i], rotation);
+  check([4, 5, 2, 7][i], rotation, ['imir', 0]);
+  check([2, 7, 4, 5][i], rotation, ['imir', 1]);
+  check([2, 5, 4, 7][i], ['imir', 1], rotation);
 }
 for (const options of [{gridWidth: 128}, {range: 127}, {depth: 8}, {noColor: true},
                        {trc: 13}, {conflict: true}, {transform: [['imir', 3]]}]) {
-  assert.throws(() => read(fixture(options)), /HEIF/);
+  assert.throws(() => read(sample(fixture(options), 0)), /HEIF/);
 }
-assert.throws(() => read(fixture().subarray(0, -1)), /HEIF/);
-assert.throws(() => read(fixture({nalLength: 4})).tile(0), /HEIF/);
+assert.throws(() => read(sample(fixture({nalLength: 4}), 0)).tile(0), /HEIF/);
+assert.throws(() => read(sample(fixture().subarray(0, -1), 0)), /HEIF/);
 assert.throws(() => image.tile(-1), /HEIF/);
 assert.throws(() => image.tile(4), /HEIF/);
 console.log('HEIF reader framing, grid order, transforms, color signaling and invalid inputs passed');
+if (process.argv[2] === '--fixtures') {
+  const dir = path.resolve(process.argv[3]);
+  fs.mkdirSync(dir);
+  cases.forEach(({bytes, orientation}, i) =>
+    fs.writeFileSync(path.join(dir, orientation + '_' + (i+1) + '.HIF'), bytes, {flag: 'wx'}));
+  console.log('Exported %d native reader fixtures', cases.length);
+}

@@ -1,80 +1,72 @@
-"""Validate a tests/engine_render.cjs output folder against a pre-encode RGB reference hash."""
-import argparse
-import hashlib
-import json
+"""Cross-check native RGB10 against the calibrated JS model. Inspect exports independently."""
 from pathlib import Path
-
+import argparse
+import ctypes as C
+import subprocess
 import numpy as np
-
 from writer_verify import check_wic, signals, planes
+import pillow_heif
+
+ROOT = Path(__file__).resolve().parents[1]
+NATIVE = ROOT / "dist" / "HIF Assist for Canon" / "PQ.Native.dll"
 
 
-def compare(actual, rgb):
-    assert actual.shape == rgb.shape
-    hist = np.zeros(1024, np.int64)
-    for y in range(0, len(rgb), 128):
-        error = np.abs(actual[y:y+128].astype(np.int16) - rgb[y:y+128].astype(np.int16))
-        hist += np.bincount(error.ravel(), minlength=1024)
-    return dict(mean_abs_10bit=float(hist @ np.arange(1024) / hist.sum()),
-                p99_abs_10bit=int(np.searchsorted(hist.cumsum(), hist.sum() * .99)),
-                max_abs_10bit=int(hist.nonzero()[0][-1]))
+def transforms():
+    # Same tables and row math as the web reference. Use several gamut boundaries
+    # and random chroma, and compare every output code for every display curve.
+    code = """
+    const fs = require('node:fs');
+    require('./web/canon.js');
+    const input = fs.readFileSync(0);
+    const w = 2048, h = 128, n = w*h;
+    const at = (offset,k)=>new Uint16Array(input.buffer,input.byteOffset+offset*2,k);
+    const y=at(0,n), u=at(n,n/2), v=at(n+n/2,n/2);
+    for(const type of [1,2,3]) for(const peak of Canon.peaks(type)) {
+      const rgb=new Uint16Array(n*3);
+      Canon.create(type,peak)(y,u,v,rgb);
+      process.stdout.write(Buffer.from([type]));
+      for(const table of Canon.parameters(type,peak)) process.stdout.write(Buffer.from(table.buffer));
+      process.stdout.write(Buffer.from(rgb.buffer));
+    }
+    """
+    w, h = 2048, 128
+    src = np.random.default_rng(52).integers(0, 1024, w*h*2, dtype=np.uint16)
+    src[:w] = np.arange(w) % 1024
+    src[w*h:w*h+w//2] = 512
+    src[w*h*3//2:w*h*3//2+w//2] = 512
+    reference = subprocess.check_output(["node", "-e", code], input=src.tobytes(), cwd=ROOT)
+    lib = C.CDLL(str(NATIVE))
+    transform = lib.PQTransform
+    transform.argtypes = [C.c_void_p] + [C.c_int]*10 + [C.c_char_p,C.c_void_p]
+    transform.restype = None
+    rgb = np.empty(w*h*3, dtype=np.uint16)
+    stride = 1 + 49244 + rgb.nbytes
+    assert len(reference) == 20*stride
+    for offset in range(0,len(reference),stride):
+        lut = reference[offset+1:offset+49245]
+        transform(src.ctypes.data,w,h,422,1,w,h,1,0,0,reference[offset],lut,rgb.ctypes.data)
+        target = np.frombuffer(reference,"<u2",rgb.size,offset+49245)
+        np.testing.assert_array_equal(rgb,target)
+    print("20 Canon curves x 262144 pixels, RGB10 identical")
 
 
-def yuv_error(path, rgb, grid, chroma):
-    """Recompute BT.709 planes independently from oriented 10-bit display codes."""
-    tw, th = grid["tile_width"], grid["tile_height"]
-    columns = grid["num_columns"]
-    width, height = grid["image_width"], grid["image_height"]
-    seen = set()
-    errors = [0, 0, 0]
-    for item, frame in planes(str(path), chroma=chroma):
-        index = item - 2
-        assert index not in seen and (frame.width, frame.height) == (tw, th)
-        seen.add(index)
-        y0, x0 = divmod(index, columns)
-        yy = np.minimum(np.arange(th) + y0 * th, height - 1)
-        xx = np.minimum(np.arange(tw) + x0 * tw, width - 1)
-        r, g, b = rgb[np.ix_(yy, xx)].astype(np.float64).transpose(2, 0, 1)
-        y = 0.2126 * r + 0.7152 * g + 0.0722 * b
-        for i, expected in enumerate((y, (b-y)/1.8556 + 512, (r-y)/1.5748 + 512)):
-            if chroma == 422 and i:
-                expected = expected.reshape(th, -1, 2).mean(axis=2)
-            expected = np.clip(np.floor(expected + .5), 0, 1023).astype(np.int16)
-            plane = frame.planes[i]
-            samples = np.frombuffer(plane, dtype="<i2").reshape(th, -1)[:, :plane.width]
-            errors[i] = max(errors[i], int(np.max(abs(samples - expected))))
-    assert seen == set(range(columns * grid["num_rows"]))
-    return errors
-
-
-def verify(directory, rgb_sha256=None):
-    info = json.loads((directory / "frame.json").read_text())
-    w, h = info["width"], info["height"]
-    rgb = np.memmap(directory / "rgb.u16", dtype="<u2", mode="r", shape=(h, w, 3))
-    assert info["counts"] == [w * h] * 6
-    assert hashlib.sha256(rgb).hexdigest() == info["rgb10_sha256"]
-    assert rgb.max() <= 1023
-    if rgb_sha256:
-        assert info["rgb10_sha256"] == rgb_sha256
-    for chroma in (444, 422):
-        path = directory / f"{chroma}.heic"
-        if chroma == 422 and not path.exists():
-            continue
-        im = signals(path, (w, h), chroma=chroma)
-        grid = im.info["tiling"]
-        difference = compare(np.asarray(im), rgb)
-        del im
-        errors = yuv_error(path, rgb, grid, chroma)
-        check_wic(path.read_bytes(), w, h)
-        print(path.name, grid, "RGB vs original", difference, "YCbCr max", errors, flush=True)
-        if chroma == 444:
-            assert errors == [0, 0, 0]
-            assert difference["max_abs_10bit"] <= 3
+def verify(path):
+    im = pillow_heif.open_heif(path, convert_hdr_to_8bit=False, hdr_to_16bit=False)
+    size, chroma = im.size, im.info["chroma"]
+    assert chroma in (420,422,444)
+    im = signals(path,size,chroma)
+    grid = im.info["tiling"]
+    assert np.asarray(im).max() <= 1023
+    n = sum(1 for _ in planes(str(path),chroma))
+    assert n == grid["num_columns"] * grid["num_rows"]
+    check_wic(path.read_bytes(),*size)
+    print(path.name,size,chroma,n,"tiles, HEVC and HEIF 10-bit full range SDR 1/13/1")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("directory", type=Path)
-    parser.add_argument("--rgb-sha256", help="expected oriented RGB, interleaved little-endian uint16")
+    parser.add_argument("files",type=Path,nargs="*")
     args = parser.parse_args()
-    verify(args.directory, args.rgb_sha256)
+    transforms()
+    for file in args.files:
+        verify(file)

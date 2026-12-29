@@ -1,0 +1,350 @@
+using System;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Windows.Forms;
+
+internal static class Ink {
+    public static bool light;
+    static Color Pair(int dark,int day)=>Color.FromArgb(unchecked((int)0xff000000) | (light?day:dark));
+    public static Color Base=>Pair(0x101115,0xf3f4f8);
+    public static Color Panel=>Pair(0x1b1c22,0xffffff);
+    public static Color Field=>Pair(0x292b32,0xeff0f5);
+    public static Color Well=>Pair(0x13141a,0xf8f8fb);
+    public static Color Text=>Pair(0xf8f6fc,0x211d29);
+    public static Color Muted=>Pair(0xbebdc9,0x635e70);
+    public static Color Edge=>Pair(0x393b44,0xdcdce5);
+    public static Color Pink=>Pair(0xff95c0,0xc51f68);
+    public static Color Contrast=>Pair(0x3d0e23,0xffffff);
+    public static Color Warn=>Pair(0xffc282,0x9e4508);
+    public static Color Tint=>Pair(0x472738,0xffe5f0);
+    public static Color Disabled=>Pair(0x90909d,0x777581);
+    public static int Width(string text,Font font)=>TextRenderer.MeasureText(text,font,
+        new Size(int.MaxValue,int.MaxValue),TextFormatFlags.NoPadding|TextFormatFlags.NoPrefix|TextFormatFlags.SingleLine).Width;
+    public static void FillRound(Graphics g,Rectangle r,int radius,Color color) {
+        if(r.Width<1||r.Height<1)return;
+        var previous=g.SmoothingMode;
+        g.SmoothingMode=SmoothingMode.AntiAlias;
+        using(var brush=new SolidBrush(color))
+        using(var path=Round(r,radius))g.FillPath(brush,path);
+        g.SmoothingMode=previous;
+    }
+    public static void FieldBox(Graphics g,Rectangle r,bool focus,bool hot,Func<int,int> unit) {
+        int line=Math.Max(1,unit(1));
+        r.Inflate(-line,-line);
+        if(r.Width<2||r.Height<2)return;
+        g.SmoothingMode=SmoothingMode.AntiAlias;
+        using(var path=Round(r,unit(7)))
+        using(var brush=new SolidBrush(Field))
+        using(var pen=new Pen(focus?Pink:hot?Muted:Edge,focus?line*1.5f:line)) {
+            g.FillPath(brush,path);g.DrawPath(pen,path);
+        }
+    }
+    public static void Label(Graphics g,string text,Font font,Rectangle rect,Color color,
+                             TextFormatFlags align=TextFormatFlags.Left) {
+        TextRenderer.DrawText(g,text,font,rect,color,align|TextFormatFlags.NoPadding|TextFormatFlags.EndEllipsis|
+            TextFormatFlags.SingleLine|TextFormatFlags.VerticalCenter|TextFormatFlags.NoPrefix);
+    }
+    public static GraphicsPath Round(Rectangle r,int radius) {
+        var p=new GraphicsPath();
+        int d=Math.Max(1,Math.Min(2*radius,Math.Min(r.Width,r.Height)));
+        p.AddArc(r.X,r.Y,d,d,180,90); p.AddArc(r.Right-d,r.Y,d,d,270,90);
+        p.AddArc(r.Right-d,r.Bottom-d,d,d,0,90); p.AddArc(r.X,r.Bottom-d,d,d,90,90);
+        p.CloseFigure();
+        return p;
+    }
+}
+
+internal class Surface : Panel {
+    internal int Radius;
+    public Surface() { DoubleBuffered=true; ResizeRedraw=true; }
+    protected override void OnPaintBackground(PaintEventArgs e) {
+        if(Radius==0||Parent==null) {base.OnPaintBackground(e);return;}
+        e.Graphics.Clear(Parent.BackColor);
+        Ink.FillRound(e.Graphics,ClientRectangle,Radius,BackColor);
+    }
+}
+
+internal sealed class EntryFrame : Surface {
+    internal readonly TextBox Edit=new TextBox { BorderStyle=BorderStyle.None };
+    internal EntryFrame() {
+        Controls.Add(Edit);
+        Edit.GotFocus+=(s,e)=>Invalidate();
+        Edit.LostFocus+=(s,e)=>Invalidate();
+        Click+=(s,e)=>Edit.Focus();
+    }
+    int U(int n)=>(int)Math.Round(Font.Size*n/14f);
+    protected override void OnLayout(LayoutEventArgs e) {
+        base.OnLayout(e);
+        if(Edit==null)return;
+        Edit.SetBounds(U(11),(Height-Edit.PreferredHeight)/2,Math.Max(1,Width-U(61)),Edit.PreferredHeight);
+    }
+    protected override void OnPaint(PaintEventArgs e) {
+        var g=e.Graphics;
+        g.Clear(Parent.BackColor);
+        Ink.FieldBox(g,ClientRectangle,Edit.Focused,false,U);
+        Ink.Label(g,".heif",Font,new Rectangle(Width-U(48),0,U(37),Height),Ink.Muted,TextFormatFlags.Right);
+    }
+}
+
+internal class ActionButton : Button {
+    public bool Primary,Selected,IconOnly;
+    internal Glyph Symbol;
+    protected bool Hot;
+    internal int Unit(int size)=>(int)Math.Round(size*Math.Max(1,Font.Size/14f));
+    public ActionButton() {
+        FlatStyle=FlatStyle.Flat; FlatAppearance.BorderSize=0;
+        Cursor=Cursors.Hand; UseVisualStyleBackColor=false;UseMnemonic=false;
+        SetStyle(ControlStyles.UserPaint|ControlStyles.OptimizedDoubleBuffer|ControlStyles.AllPaintingInWmPaint|ControlStyles.Opaque|
+            ControlStyles.ResizeRedraw|ControlStyles.SupportsTransparentBackColor,true);
+        BackColor=Color.Transparent;
+    }
+    protected override void OnMouseEnter(EventArgs e) { Hot=true; Invalidate(); base.OnMouseEnter(e); }
+    protected override void OnMouseLeave(EventArgs e) { Hot=false; Invalidate(); base.OnMouseLeave(e); }
+    protected override void OnPaintBackground(PaintEventArgs e) {
+        // WinForms' flat Button suppresses background painting. Paint the actual
+        // parent behind the antialiased corners, including the landscape.
+        if(Parent is Canvas sky&&sky.Empty)sky.PaintSky(e.Graphics,Left,Top);
+        else e.Graphics.Clear(Parent?.BackColor??Ink.Panel);
+    }
+    protected override void OnPaint(PaintEventArgs e) {
+        if(Width<12||Height<12)return;
+        var g=e.Graphics;
+        OnPaintBackground(e);
+        int unit=Unit(1),d=Unit(17);
+        Color fill=Primary&&Enabled?Ink.Pink:Selected||Hot&&Enabled?Ink.Tint:Ink.Field;
+        Color text=!Enabled?Ink.Disabled:Primary?Ink.Contrast:Selected||Hot?Ink.Pink:Ink.Text;
+        var area=Rectangle.Inflate(ClientRectangle,-unit,-unit);
+        Ink.FillRound(g,area,Unit(7),fill);
+        if(Focused&&ShowFocusCues || Hot&&Enabled) {
+            g.SmoothingMode=SmoothingMode.AntiAlias;
+            using(var path=Ink.Round(area,Unit(7)))
+            using(var pen=new Pen(Primary?Ink.Contrast:Ink.Pink,unit))g.DrawPath(pen,path);
+        }
+        if(IconOnly) {
+            Glyphs.Draw(g,Symbol,new Rectangle((Width-d)/2,(Height-d)/2,d,d),text);
+            return;
+        }
+        int room=Width-Unit(14),label=Ink.Width(Text,Font);
+        bool withIcon=Symbol!=Glyph.None&&(label+Unit(23)<=room||Width>Unit(135));
+        int space=withIcon?d+Unit(6):0;
+        int x=Math.Max(Unit(7),(Width-label-space)/2);
+        if(withIcon)Glyphs.Draw(g,Symbol,new Rectangle(x,(Height-d)/2,d,d),text);
+        Ink.Label(g,Text,Font,new Rectangle(x+space,0,Math.Max(1,Width-x-space-unit),Height),text);
+    }
+}
+
+internal sealed class ProgressLine : Surface {
+    int count,total=1;
+    internal int Value {get=>count;set{count=value;Invalidate();}}
+    internal int Maximum {get=>total;set{total=Math.Max(1,value);Invalidate();}}
+    protected override void OnPaint(PaintEventArgs e) {
+        e.Graphics.Clear(Ink.Panel);
+        Ink.FillRound(e.Graphics,ClientRectangle,Height/2,Ink.Field);
+        if(Value>0)Ink.FillRound(e.Graphics,new Rectangle(0,0,(int)(Width*(double)Value/Maximum),Height),Height/2,Ink.Pink);
+    }
+}
+
+internal sealed class PhotoList : ListView {
+    public PhotoList() {
+        DoubleBuffered=true; FullRowSelect=true; View=View.Details;
+        BorderStyle=BorderStyle.None; HeaderStyle=ColumnHeaderStyle.Nonclickable;
+        MultiSelect=false; HideSelection=false; OwnerDraw=true;
+        for(int i=0;i<3;++i) Columns.Add("");
+        DrawColumnHeader+=(s,e)=>{
+            using(var b=new SolidBrush(Ink.Field)) e.Graphics.FillRectangle(b,e.Bounds);
+            Ink.Label(e.Graphics,e.Header.Text,Font,Rectangle.Inflate(e.Bounds,-8,0),Ink.Muted);
+        };
+        DrawSubItem+=(s,e)=>{
+            using(var b=new SolidBrush(e.Item.Selected?Ink.Tint:Ink.Panel)) e.Graphics.FillRectangle(b,e.Bounds);
+            using(var pen=new Pen(Ink.Edge)) e.Graphics.DrawLine(pen,e.Bounds.Left,e.Bounds.Bottom-1,e.Bounds.Right,e.Bounds.Bottom-1);
+            Color fg=e.ColumnIndex==2?e.SubItem.ForeColor:e.ColumnIndex==0?Ink.Text:Ink.Muted;
+            Ink.Label(e.Graphics,e.SubItem.Text,Font,Rectangle.Inflate(e.Bounds,-8,0),fg);
+        };
+        ShowItemToolTips=true;
+    }
+}
+
+internal sealed class Preview : IDisposable {
+    internal Bitmap bitmap;
+    internal readonly int[] bins=new int[768];
+    internal Preview(byte[] raw,int width,int height) {
+        int scale=(Math.Max(width,height)+2399)/2400;
+        int w=(width+scale-1)/scale,h=(height+scale-1)/scale,n=w*h*4;
+        Buffer.BlockCopy(raw,n,bins,0,3072);
+        for(int i=0;i<n;i+=4) { byte r=raw[i];raw[i]=raw[i+2]; raw[i+2]=r; }
+        bitmap=new Bitmap(w,h,PixelFormat.Format32bppPArgb);
+        var data=bitmap.LockBits(new Rectangle(0,0,w,h),ImageLockMode.WriteOnly,bitmap.PixelFormat);
+        try {Marshal.Copy(raw,0,data.Scan0,n);} finally { bitmap.UnlockBits(data); }
+    }
+    public void Dispose(){bitmap.Dispose();}
+}
+
+internal sealed class Canvas : Surface {
+    public Preview LeftImage,RightImage;
+    public int view=2;
+    public float divider=.5f;
+    Rectangle frame;
+    public string note;
+    public bool Empty=true,Hover;
+    public Canvas() {
+        TabStop=true;
+        MouseDown+=(s,e)=>{if(view==1 && frame.Contains(e.Location)){Capture=true;Split(e.X);}};
+        MouseMove+=(s,e)=>{if(Capture&&view==1)Split(e.X);};
+        MouseUp+=(s,e)=>Capture=false;
+        KeyDown+=(s,e)=>{if(view==1 && (e.KeyCode==Keys.Left||e.KeyCode==Keys.Right))
+            Split(frame.Left+(int)(divider*frame.Width)+(e.KeyCode==Keys.Left?-12:12));};
+    }
+    void Split(int x) {
+        divider=Math.Max(0,Math.Min(1,(x-frame.Left)/(float)Math.Max(frame.Width,1))); Invalidate();
+    }
+    protected override void OnPaint(PaintEventArgs e) {
+        if(Width<2||Height<2) return;
+        var g=e.Graphics;
+        if(Empty) { PaintSky(g,0,0); }
+        else {
+            g.Clear(Ink.Well); frame=Rectangle.Empty;
+            if(note!=null) {Ink.Label(g,note,Font,ClientRectangle,Ink.Muted,TextFormatFlags.HorizontalCenter);return;}
+            if(LeftImage==null || RightImage==null) return;
+            Bitmap a=LeftImage.bitmap,b=RightImage.bitmap;
+            double ratio=Math.Min(Width/(double)a.Width,Height/(double)a.Height);
+            int w=(int)(a.Width*ratio),h=(int)(a.Height*ratio);
+            frame=new Rectangle((Width-w)/2,(Height-h)/2,w,h);
+            g.InterpolationMode=InterpolationMode.HighQualityBilinear;
+            g.PixelOffsetMode=PixelOffsetMode.Half;
+            g.DrawImage(view==0?a:b,frame);
+            if(view==1) {
+                int x=frame.X+(int)(divider*w);
+                var saved=g.Save();
+                g.SetClip(new Rectangle(frame.X,frame.Y,x-frame.X,h));
+                g.DrawImage(a,frame);g.Restore(saved);
+                using(var p=new Pen(Color.White,2))g.DrawLine(p,x,frame.Y,x,frame.Bottom);
+                g.SmoothingMode=SmoothingMode.AntiAlias;
+                int r=Math.Max(12,Font.Height*3/4);
+                g.FillEllipse(Brushes.White,x-r,Height/2-r,r*2,r*2);
+                Ink.Label(g,"↔",Font,new Rectangle(x-r,Height/2-r,r*2,r*2),Color.Black,TextFormatFlags.HorizontalCenter);
+            }
+        }
+        if(Hover) using(var p=new Pen(Ink.Pink,6))g.DrawRectangle(p,2,2,Width-5,Height-5);
+    }
+
+    Bitmap sky;
+    bool lightSky;
+    internal void PaintSky(Graphics g,int x,int y) {
+        if(Width<2||Height<2)return;
+        if(sky==null||sky.Size!=ClientSize||lightSky!=Ink.light) {
+            sky?.Dispose();lightSky=Ink.light;
+            sky=new Bitmap(Width,Height,PixelFormat.Format32bppPArgb);
+            using(var graphics=Graphics.FromImage(sky))Landscape(graphics);
+        }
+        g.DrawImageUnscaled(sky,-x,-y);
+    }
+    internal void ReleaseSky(){sky?.Dispose();sky=null;}
+    protected override void Dispose(bool disposing) {
+        if(disposing)ReleaseSky();
+        base.Dispose(disposing);
+    }
+    void Landscape(Graphics g) {
+        bool day=Ink.light;
+        var sky=day ? new[]{"#d9dfef","#f8ebf2","#ffddd7","#eeabc1","#9e748d"} :
+                     new[]{"#151624","#241f34","#503954","#bb6e87","#39263b"};
+        using(var brush=new LinearGradientBrush(ClientRectangle,Color.Black,Color.White,90f)) {
+            brush.InterpolationColors=new ColorBlend { Positions=new[]{0f,.38f,.6f,.84f,1f},
+                Colors=sky.Select(ColorTranslator.FromHtml).ToArray() };
+            g.FillRectangle(brush,ClientRectangle);
+        }
+        int w=Width,h=Height;
+        var random=new Random(721);
+        using(var b=new SolidBrush(Color.FromArgb(day?170:95,255,255,255))) {
+            for(int i=0;i<300;++i) g.FillRectangle(b,random.Next(w),random.Next(h*2/3),1+random.Next(2),1);
+        }
+        int mid=w/3;
+        using(var glow=new GraphicsPath()) {
+            glow.AddEllipse(mid-w/2,h*4/5-h/3,w,h*2/3);
+            using(var b=new PathGradientBrush(glow)) {
+                b.CenterColor=Color.FromArgb(day?150:165,255,200,146);
+                b.SurroundColors=new[]{Color.Transparent};
+                g.FillPath(b,glow);
+            }
+        }
+        var colors=day?new[]{"#dba5b6","#b988a9","#866888","#524663"}:
+                       new[]{"#704058","#462b49","#261f36","#161522"};
+        for(int k=0;k<4;k++) {
+            var polygon=new Point[w+2];
+            double noise=0;
+            for(int x=0;x<w;x++) {
+                double u=x/(double)w;
+                noise=noise*.94+(random.NextDouble()-.5)*.006;
+                double edge=.845+.055*k-Math.Abs(u-.32)*(.33-.024*k)+noise;
+                for(int j=0;j<5;j++)edge+=.029/(j+1)*Math.Sin((19<<j)*u+4*k+j);
+                polygon[x]=new Point(x,(int)(edge*h));
+            }
+            polygon[w]=new Point(w,h);polygon[w+1]=new Point(0,h);
+            using(var b=new SolidBrush(ColorTranslator.FromHtml(colors[k])))g.FillPolygon(b,polygon);
+        }
+        int U(int n)=>(int)Math.Round(Font.Size*n/14f);
+        int center=Math.Max(0,h/2-U(110));
+        // Stack of prints above the drop target.
+        int size=U(47);
+        int cy=center-U(35);
+        var save=g.Save();
+        g.TranslateTransform(w/2-U(9),cy+U(2));
+        g.RotateTransform(-13);
+        Glyphs.Draw(g,Glyph.Photo,new Rectangle(-size/2,-size/2,size,size),Color.FromArgb(128,Ink.Pink));
+        g.Restore(save);
+        var iconRect=new Rectangle(w/2-size/2+U(6),cy-size/2,size,size);
+        Ink.FillRound(g,Rectangle.Inflate(iconRect,-U(5),-U(5)),U(5),day?Color.FromArgb(248,235,242):Color.FromArgb(42,32,57));
+        Glyphs.Draw(g,Glyph.Photo,iconRect,Ink.Pink);
+        var caption=new Rectangle(U(20),h-U(46),w-U(40),U(32));
+        Ink.Label(g,"BT.2020  /  PQ",Font,caption,Color.White);
+        Ink.Label(g,"10 BIT  /  sRGB",Font,caption,Color.White,TextFormatFlags.Right);
+        g.SmoothingMode=SmoothingMode.AntiAlias;
+        using(var mask=Ink.Round(ClientRectangle,U(13)))
+        using(var brush=new SolidBrush(Ink.Base)) {
+            mask.AddRectangle(Rectangle.Inflate(ClientRectangle,1,1));
+            g.FillPath(brush,mask);
+        }
+    }
+}
+
+internal sealed class Graph : Surface {
+    public int[] values;
+    public bool histogram;
+    public string title,unit;
+    protected override void OnPaint(PaintEventArgs e) {
+        var g=e.Graphics;g.Clear(Ink.Panel);
+        Ink.FillRound(g,ClientRectangle,Font.Height/2,Ink.Well);
+        int pad=Math.Max(7,Font.Height/2),width=Width-2*pad,top=Font.Height+2*pad;
+        int h=Height-pad-top;
+        if(width<2||h<5)return;
+        Ink.Label(g,title,Font,new Rectangle(pad,pad,width*2/3,Font.Height+1),Ink.Text);
+        Ink.Label(g,unit,Font,new Rectangle(pad,pad,width,Font.Height+1),Ink.Muted,TextFormatFlags.Right);
+        using(var pen=new Pen(Ink.Edge)) {
+            for(int i=0;i<=4;++i) {
+                int x=pad+width*i/4,y=top+h*i/4;
+                g.DrawLine(pen,x,top,x,top+h);g.DrawLine(pen,pad,y,pad+width,y);
+            }
+            if(!histogram){pen.DashStyle=DashStyle.Dash;g.DrawLine(pen,pad,top+h,pad+width,top);}
+        }
+        if(values==null)return;
+        g.SmoothingMode=SmoothingMode.AntiAlias;
+        if(!histogram) {
+            var pts=Enumerable.Range(0,values.Length).Select(i=>new PointF(pad+(float)i*width/(values.Length-1),
+                top+h-values[i]*h/1023f)).ToArray();
+            using(var pen=new Pen(Ink.Pink,Math.Max(1.6f,Font.Size*.12f)))g.DrawLines(pen,pts);
+            return;
+        }
+        int max=Math.Max(1,values.OrderByDescending(i=>i).ElementAt(6));
+        Color[] colors={Color.FromArgb(240,66,87),Color.FromArgb(27,197,118),Color.FromArgb(75,132,255)};
+        for(int c=0;c<3;c++) {
+            var pts=new PointF[258];
+            pts[0]=new Point(pad,top+h);pts[257]=new Point(pad+width,top+h);
+            for(int i=0;i<256;i++) pts[i+1]=new PointF(pad+i*width/255f,
+                top+h*(1-(float)Math.Sqrt(Math.Min(1,values[c*256+i]/(double)max))));
+            using(var b=new SolidBrush(Color.FromArgb(78,colors[c])))g.FillPolygon(b,pts);
+            using(var p=new Pen(Color.FromArgb(210,colors[c]),1.2f))g.DrawLines(p,pts);
+        }
+    }
+}
