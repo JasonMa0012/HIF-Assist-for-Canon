@@ -2,9 +2,11 @@
 
 # HIF Assist for Canon
 
-Convertissez en SDR les photos **HEIF HDR PQ** (`.HIF`) issues de votre appareil Canon. L’objectif est de retrouver les couleurs de l’**assistance affichage HDR** du boîtier.
+Convertissez en SDR les photos **HEIF HDR PQ** (`.HIF`) issues de votre appareil Canon. En mode **Par appareil**, sélectionné par défaut, les couleurs obtenues sont les mêmes qu’avec l’**aide à l’affichage HDR** activée sur le boîtier.
 
-**[Télécharger pour Windows x64 · v0.1.1](https://github.com/JasonMa0012/HIF-Assist-for-Canon/releases/download/v0.1.1/HIF-Assist-for-Canon-v0.1.1-win-x64.zip)**
+> Pour comparer les couleurs, réglez la luminosité de l’écran du boîtier sur le **niveau médian par défaut**.
+
+**[Télécharger pour Windows x64 · v0.1.2](https://github.com/JasonMa0012/HIF-Assist-for-Canon/releases/download/v0.1.2/HIF-Assist-for-Canon-v0.1.2-win-x64.zip)**
 
 Windows 10 (2004+) / 11 · .NET Framework 4.8+
 
@@ -17,5 +19,7 @@ Décompressez toute l’archive et lancez `HIF Assist for Canon.exe`. La lecture
 ![Comparaison PQ et SDR](comparison-en.png)
 
 Les photos restent sur votre PC. Les fichiers exportés peuvent conserver les données GPS. Les options HEIF dépendent du matériel et des pilotes.
+
+Pour compiler à partir des sources, exécutez [`_Init.bat`](../_Init.bat) une fois, puis [`_Build_And_Run.bat`](../_Build_And_Run.bat) pour recompiler et lancer l’application.
 
 Outil indépendant. Le rendu n’a pas été vérifié sur tous les écrans des appareils Canon. [Tests de couleur](../tests/canon.md) · [Compilation](BUILD.md) · [MIT](../LICENSE)

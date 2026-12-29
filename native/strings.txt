@@ -4,9 +4,11 @@
 浅色|淺色|Light|ライト|라이트|Hell|Clair|Claro
 深色|深色|Dark|ダーク|다크|Dunkel|Sombre|Oscuro
 使用说明|使用說明|Help|ヘルプ|도움말|Hilfe|Aide|Ayuda
+默认转换效果与佳能机内「HDR 查看助手」一致|預設轉換效果與 Canon 相機的「HDR 檢視輔助」一致|Default conversion matches Canon’s in-camera HDR View Assist|初期設定ではキヤノン機の「HDR ビューアシスト」と同じ色に変換します|기본 변환 결과는 캐논 카메라의 HDR 보기 지원과 같습니다|Standardmäßig entsprechen die Farben Canons HDR-Anzeigehilfe|Par défaut, le rendu est celui de l’aide à l’affichage HDR de Canon|Por defecto se reproduce la ayuda de visualización HDR de Canon
+对比颜色时，请将相机屏幕亮度设为默认的中间值。|比對色彩時，請將相機螢幕亮度設為預設的中間值。|To compare colors, set the camera’s screen brightness to the default midpoint.|色の比較時はカメラの画面の明るさを中央（初期設定）にしてください。|색상을 비교할 때는 카메라 화면 밝기를 기본값인 중간 단계로 설정하세요.|Zum Farbvergleich das Kameradisplay auf mittlere Helligkeit (Standard) stellen.|Pour comparer les couleurs, réglez l’écran du boîtier à mi-luminosité (par défaut).|Al comparar colores, usa el brillo medio de fábrica en la pantalla de la cámara.
 仅在本机处理|僅在本機處理|Processed locally|端末内のみで処理|로컬에서만 처리|Nur auf diesem Gerät|Traitement local|Procesamiento local
 照片工作区|相片工作區|Photo workspace|写真ワークスペース|사진 작업 공간|Arbeitsbereich|Espace photo|Área de fotos
-拖入 HDR PQ 照片|拖入 HDR PQ 相片|Drop HDR PQ photos here|HDR PQ 写真をドロップ|HDR PQ 사진을 여기에 놓으세요|HDR-PQ-Fotos hier ablegen|Déposez vos photos HDR PQ ici|Arrastra aquí tus fotos HDR PQ
+请导入佳能 HDR PQ HEIF 照片|請匯入 Canon HDR PQ HEIF 相片|Import Canon HDR PQ HEIF photos|キヤノンの HDR PQ HEIF 写真を読み込む|캐논 HDR PQ HEIF 사진 가져오기|Canon-Fotos in HDR PQ HEIF importieren|Importer des photos Canon HDR PQ HEIF|Importar fotos Canon HDR PQ HEIF
 选择照片|選擇相片|Select photos|写真を選択|사진 선택|Fotos auswählen|Choisir des photos|Elegir fotos
 选择文件夹|選擇資料夾|Select folder|フォルダーを選択|폴더 선택|Ordner auswählen|Choisir un dossier|Elegir carpeta
 换一组照片|換一組相片|Replace photos|写真を入れ替える|사진 교체|Fotos ersetzen|Remplacer les photos|Cambiar fotos
@@ -159,7 +161,7 @@ HEVC 解码失败|HEVC 解碼失敗|HEVC decoding failed|HEVC デコード失敗
 设置已更改，请重新转换|設定已變更，請重新轉換|Settings changed. Convert again.|設定が変わりました。再変換してください|설정이 변경되었습니다. 다시 변환하세요|Einstellungen geändert. Bitte neu starten.|Réglages modifiés. Relancez la conversion.|Los ajustes cambiaron. Vuelve a convertir.
 请选择支持的编码格式|請選擇支援的編碼格式|Choose a supported encoding format|対応する形式を選択してください|지원하는 인코딩 형식을 선택하세요|Unterstütztes Format auswählen|Choisissez un format pris en charge|Elige un formato compatible
 没有输出照片|沒有輸出相片|No output photos|出力写真がありません|출력 사진 없음|Keine Ausgabefotos|Aucune photo de sortie|No hay fotos de salida
-单张预览，批量照片点击导出后开始|單張預覽，批次相片點選匯出後開始|Preview one photo or queue several for export|1 枚はプレビュー、複数枚は書き出し時に変換|한 장은 미리 보기, 여러 장은 내보낼 때 변환|Einzelfoto ansehen oder mehrere zum Export vormerken|Aperçu d’une photo ou conversion par lot à l’export|Previsualiza una foto o exporta varias en lote
+拖入一张 .HIF 照片即可预览，多张照片将加入导出队列|拖入一張 .HIF 相片即可預覽，多張相片會加入匯出佇列|Drop one .HIF photo to preview it or queue several for export|.HIF をドロップ。1 枚はプレビュー、複数は書き出し待ち|.HIF 한 장을 끌어 미리 보거나 여러 장을 내보내기 목록에 추가하세요|Eine .HIF-Datei zur Vorschau oder mehrere zum Export ablegen|Déposez un fichier .HIF pour l’aperçu ou plusieurs pour l’export|Arrastra una foto .HIF para verla o varias para exportarlas en lote
 多张照片只加入队列。点击导出后逐张转换并直接写入目标目录。|多張相片只加入佇列。點選匯出後逐張轉換並直接寫入目的資料夾。|Multiple photos enter the queue. Export converts and saves each one directly to its destination.|複数の写真はキューに追加され、書き出し時に 1 枚ずつ変換して保存します。|여러 사진은 대기열에 추가되며 내보낼 때 한 장씩 변환하여 저장합니다.|Mehrere Bilder werden vorgemerkt und erst beim Export einzeln konvertiert und gespeichert.|Les photos en attente sont converties et enregistrées une par une lors de l’export.|Al exportar, las fotos en cola se convierten y guardan una a una.
 保留原片元数据，包括可能的 GPS 定位|保留原始中繼資料，包括可能的 GPS 位置|Keeps original metadata, including GPS if present|位置情報を含む元のメタデータを保持します|GPS 위치를 포함한 원본 메타데이터 유지|Metadaten inkl. vorhandener GPS-Daten bleiben erhalten|Métadonnées conservées, y compris les données GPS|Se conservan los metadatos, incluido el GPS
 等待导出|等待匯出|Queued|書き出し待ち|내보내기 대기|Vorgemerkt|En attente|En cola

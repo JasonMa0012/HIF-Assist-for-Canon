@@ -1,6 +1,15 @@
 # Build and test on Windows
 
-The desktop app uses Windows Forms and a native x64 DLL. Install Visual Studio C++ desktop tools, a Windows SDK, a .NET SDK and Node.js. The Windows build generates the color tables from [the numeric model](../web/canon.js). It does not ship a browser, camera firmware or a HEVC codec.
+On Windows x64, double-click the batch files in the repository root.
+
+1. Run [`_Init.bat`](../_Init.bat) once to check the build tools and compile the app. It reuses installed tools and only calls WinGet for missing dependencies.
+2. Run [`_Build_And_Run.bat`](../_Build_And_Run.bat) to rebuild and start the app. Close the previous instance before rebuilding. A failed build stops before launch.
+
+The build needs Node.js, a .NET SDK, Visual Studio C++ x64 tools and a Windows SDK. If any are missing, initialization needs internet access and Microsoft App Installer (WinGet). It accepts the WinGet source and package agreements for those installs. Windows may ask for administrator approval or a restart. After a restart, rerun `_Init.bat`.
+
+The desktop app uses Windows Forms and a native x64 DLL. The build generates the color tables from [the numeric model](../web/canon.js). It does not ship a browser, camera firmware or a HEVC codec.
+
+To build without installing tools or launching the app, run the PowerShell script directly.
 
 ```powershell
 .\build\windows.ps1

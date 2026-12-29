@@ -30,14 +30,14 @@ internal sealed partial class Studio : Form {
     Picker lang,theme,camera,type,peak,fileFormat,depth,chroma,encoder,preset,parallel,destination,left,right;
     ActionButton guide,codecGuide,reset,auto,manual,choose,folder,insert,run,clear,other,more,
                  before,after,compare,expand,pause,stop,chooseDir;
-    Label brand,subtitle,hero,intro,heading,hint,outputHeader,example,status,title,resolution;
+    Label brand,subtitle,assistMatch,brightnessTip,hero,intro,heading,hint,outputHeader,example,status,title,resolution;
     PictureBox logo;
     float scale=1;
     int locale;
     bool binding,full;
     Rectangle previousBounds;
     FormWindowState previousState;
-    Font normal,small,bold;
+    Font normal,small,bold,heroLarge,heroCompact;
     int U(int n)=>(int)Math.Round(scale*n);
     int Logical(int n)=>(int)Math.Round(n/scale);
     string T(string key,params object[] args) {
@@ -85,6 +85,8 @@ internal sealed partial class Studio : Form {
         options.AutoScroll=true;
         logo=Add(top,new PictureBox{Image=Icon.ToBitmap(),SizeMode=PictureBoxSizeMode.Zoom});
         brand=TextLine(top,AppName);subtitle=TextLine(top);
+        assistMatch=TextLine(top,"默认转换效果与佳能机内「HDR 查看助手」一致",true);
+        brightnessTip=TextLine(top,"对比颜色时，请将相机屏幕亮度设为默认的中间值。",true);
         lang=Pick(top,null,false); theme=Pick(top,null,false); guide=Btn(top,"使用说明",Glyph.Help,false,false);
         heading=TextLine(settings,"转换设置");reset=Btn(settings,"重置",Glyph.Reset);
         auto=Btn(options,"按机型",Glyph.Camera);manual=Btn(options,"手动",Glyph.Sliders);
@@ -101,7 +103,8 @@ internal sealed partial class Studio : Form {
         example=TextLine(options);status=TextLine(settings,null,true);
         run=Btn(settings,null,Glyph.Export,true,false);
         Add(stage,canvas);
-        hero=TextLine(canvas,"拖入 HDR PQ 照片",true);intro=TextLine(canvas,"单张预览，批量照片点击导出后开始",true);
+        hero=TextLine(canvas,"请导入佳能 HDR PQ HEIF 照片",true);
+        intro=TextLine(canvas,"拖入一张 .HIF 照片即可预览，多张照片将加入导出队列",true);
         choose=Btn(canvas,"选择照片",Glyph.Photo,true);folder=Btn(canvas,"选择文件夹",Glyph.Folder);
         title=TextLine(stage);resolution=TextLine(stage);
         clear=Btn(stage,"×",Glyph.Close);clear.IconOnly=true;other=Btn(stage,"选择照片",Glyph.Photo);more=Btn(stage,"选择文件夹",Glyph.Folder);
@@ -149,8 +152,9 @@ internal sealed partial class Studio : Form {
         scale=Math.Max(1,dpi/96f);
         var old=fonts.ToArray();fonts.Clear();
         normal=Face(14);small=Face(12);bold=Face(15,true);Font=normal;
-        hero.Font=Face(30,true);brand.Font=Face(20,true);intro.Font=Face(15);
-        foreach(Control c in new Control[]{heading,outputHeader,run,title,choose}) c.Font=bold;
+        heroLarge=Face(30,true);heroCompact=Face(23,true);
+        hero.Font=heroLarge;brand.Font=Face(20,true);intro.Font=Face(15);
+        foreach(Control c in new Control[]{assistMatch,heading,outputHeader,run,title,choose}) c.Font=bold;
         foreach(Control c in fields.Values) c.Font=small;
         foreach(Control c in new Control[]{codecGuide,example,status,hint,subtitle,resolution,curvePlot,histL,histR})
             c.Font=small;
@@ -214,6 +218,7 @@ internal sealed partial class Studio : Form {
         SetWindowTheme(options.Handle,style,null);
         SetWindowTheme(queue.Handle,style,null);
         BackColor=Ink.Base;ForeColor=Ink.Text;top.BackColor=Ink.Base;
+        assistMatch.ForeColor=Ink.Pink;
         stage.BackColor=settings.BackColor=options.BackColor=queue.BackColor=Ink.Panel;
         queue.ForeColor=Ink.Text;
         foreach(var b in new[]{lang,theme,camera,type,peak,fileFormat,depth,chroma,encoder,preset,parallel,destination,left,right}) {
@@ -237,15 +242,23 @@ internal sealed partial class Studio : Form {
         if(w<100||h<100)return;
         bool empty=files.Length==0,batch=files.Length>1,one=files.Length==1;
         int gap=w<1150?12:18,side=w<1080?310:356;
-        int sw=full?w:w-side-gap*3,sh=full?h:h-63-gap;
-        SuspendLayout();stage.SuspendLayout();settings.SuspendLayout();
-        Place(top,0,0,w,60,!full);Place(logo,gap,14,32,32);
+        bool showAssist=!isManual;
         int brandWidth=Logical(Ink.Width(AppName,brand.Font))+10;
-        Place(brand,gap+42,0,brandWidth,60);
-        Place(subtitle,gap+brandWidth+52,2,174,58,w>970);
-        Place(guide,w-gap-110,13,110,34);Place(theme,w-gap-265,13,145,34);Place(lang,w-gap-433,13,158,34);
-        Place(stage,full?0:gap,full?0:63,sw,sh);
-        Place(settings,w-gap-side,63,side,sh,!full);
+        int langX=w-gap-433,assistX=gap+42+brandWidth+12,assistW=langX-assistX-12;
+        // Move both lines below the toolbar when a translation needs more room.
+        bool stacked=showAssist&&U(assistW)<Math.Max(assistMatch.PreferredWidth,brightnessTip.PreferredWidth);
+        if(stacked){assistX=gap;assistW=w-2*gap;}
+        int topHeight=stacked?110:60,contentY=topHeight+3;
+        int sw=full?w:w-side-gap*3,sh=full?h:h-contentY-gap;
+        SuspendLayout();stage.SuspendLayout();settings.SuspendLayout();
+        Place(top,0,0,w,topHeight,!full);Place(logo,gap,14,32,32);
+        Place(brand,gap+42,5,brandWidth,28);
+        Place(subtitle,gap+42,34,brandWidth,20);
+        Place(assistMatch,assistX,topHeight-53,assistW,23,showAssist);
+        Place(brightnessTip,assistX,topHeight-29,assistW,22,showAssist);
+        Place(guide,w-gap-110,13,110,34);Place(theme,w-gap-265,13,145,34);Place(lang,langX,13,158,34);
+        Place(stage,full?0:gap,full?0:contentY,sw,sh);
+        Place(settings,w-gap-side,contentY,side,sh,!full);
         Place(heading,17,0,side-144,48);Place(reset,side-121,8,105,32);
         bool showStatus=status.Text.Length>0;
         int viewport=sh-48-66-(showStatus?34:0);
@@ -289,6 +302,7 @@ internal sealed partial class Studio : Form {
         Place(status,14,sh-100,side-28,34,showStatus);
         Place(run,15,sh-59,side-30,45);
         int center=Math.Max(0,sh/2-110);
+        if(empty)hero.Font=TextRenderer.MeasureText(hero.Text,heroLarge).Width<=U(sw-32)?heroLarge:heroCompact;
         Place(hero,10,center+6,sw-20,54,empty);
         Place(intro,16,center+61,sw-32,38,empty);
         Place(choose,sw/2-184,center+119,178,48,empty);

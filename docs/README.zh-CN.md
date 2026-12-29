@@ -2,9 +2,11 @@
 
 # HIF Assist for Canon
 
-将佳能相机直出的 **HDR PQ HEIF** 照片（`.HIF`）转换为 SDR 照片，目标是还原机内开启 **HDR 查看帮助** 时看到的色彩。
+将佳能相机直出的 **HDR PQ HEIF** 照片（`.HIF`）转换为 SDR。**默认转换效果与佳能机内「HDR 查看助手」一致**。
 
-**[下载 Windows x64 便携版 · v0.1.1](https://github.com/JasonMa0012/HIF-Assist-for-Canon/releases/download/v0.1.1/HIF-Assist-for-Canon-v0.1.1-win-x64.zip)**
+> 对比颜色时，请将相机屏幕亮度设为**默认的中间值**。
+
+**[下载 Windows x64 便携版 · v0.1.2](https://github.com/JasonMa0012/HIF-Assist-for-Canon/releases/download/v0.1.2/HIF-Assist-for-Canon-v0.1.2-win-x64.zip)**
 
 Windows 10 (2004+) / 11 · .NET Framework 4.8+
 
@@ -14,8 +16,10 @@ Windows 10 (2004+) / 11 · .NET Framework 4.8+
 2. 点击「对比」，拖动分隔线查看原始 PQ 和 SDR 效果。
 3. 点击「导出」。默认输出 10 位 HEIF，也可选 8 位 HEIF、JPG 或 PNG。多张照片在点击「导出全部」后才开始转换。
 
-![两种查看帮助曲线对比](comparison.png)
+![「按机型」模式下的原始 PQ 与默认 SDR 转换效果对比](comparison.png)
 
 照片只在本机处理。导出文件可能保留 GPS 信息。HEIF 编码选项取决于硬件和驱动。
+
+从源码运行时，先双击根目录的 [`_Init.bat`](../_Init.bat) 补齐编译工具并完成首次构建。之后双击 [`_Build_And_Run.bat`](../_Build_And_Run.bat) 即可编译并启动软件。
 
 本工具由独立开发者制作，尚未逐款机型核对机身显示效果。 [色彩验证](../tests/canon.md) · [构建](BUILD.md) · [MIT](../LICENSE)

@@ -92,6 +92,12 @@ internal sealed partial class Studio {
         Check(inputs.Length==2 && files.SequenceEqual(inputs),"integration inputs");
         if(args.Length>4)CheckReader(args[4]);
         CheckAvailability();
+        void CheckAssistHeader() {
+            bool Fits(Label line)=>line.Visible&&line.Text==Model.Words[trans[line]][locale]&&
+                line.Width>=line.PreferredWidth&&line.Height>=line.PreferredHeight&&top.ClientRectangle.Contains(line.Bounds)&&
+                !top.Controls.Cast<Control>().Any(c=>c!=line&&c.Visible&&c.Bounds.IntersectsWith(line.Bounds));
+            Check(Fits(assistMatch)&&Fits(brightnessTip),"HDR View Assist and brightness tips fit "+lang.Text+" "+ClientSize);
+        }
         int supportedSampling=chroma.SelectedIndex;
         async Task ResetSettings() {
             reset.PerformClick();await currentTask;
@@ -129,12 +135,14 @@ internal sealed partial class Studio {
         for(int i=1;i<Model.Languages.Length;i++) {
             lang.SelectedIndex=i;
             Check(locale==i-1&&heading.Text==Model.Words["转换设置"][locale],"language "+Model.Languages[i]);
+            CheckAssistHeader();
         }
         lang.SelectedIndex=0;destination.SelectedIndex=0;
         theme.SelectedIndex=1;
         Check(Ink.light&&BackColor==Ink.Base,"light theme");
         lang.SelectedIndex=1;
         Snapshot(root,"home");
+        Check(assistMatch.Text=="默认转换效果与佳能机内「HDR 查看助手」一致","Default conversion wording");
         Check(brand.Text==AppName && Text==AppName && !brand.Bounds.IntersectsWith(subtitle.Bounds),
             "Window and logo use full app name");
         Check(choose.Symbol==Glyph.Photo&&run.Symbol==Glyph.Export&&lang.Symbol==Glyph.Language&&
@@ -155,6 +163,16 @@ internal sealed partial class Studio {
         Snapshot(root,"dark");
         lang.SelectedIndex=3;
         Snapshot(root,"home-en");
+        var homeSize=Size;
+        Size=MinimumSize;
+        for(int i=1;i<Model.Languages.Length;i++) {
+            lang.SelectedIndex=i;
+            Check(hero.Text==Model.Words["请导入佳能 HDR PQ HEIF 照片"][locale]&&hero.Text.Contains("HDR PQ HEIF")&&
+                intro.Text.Contains(".HIF")&&new[]{hero,intro}.All(c=>c.Visible&&c.Width>=c.PreferredWidth&&c.Height>=c.PreferredHeight),
+                "Canon import prompt fits at minimum size "+lang.Text);
+            if(i==4)Snapshot(root,"home-compact");
+        }
+        Size=homeSize;
         lang.SelectedIndex=1;
         using(var probe=new Picker()) {
             probe.SetItems(new[]{"auto","cpu","gpu"},0);
@@ -229,6 +247,7 @@ internal sealed partial class Studio {
         ClientSize=new Size(U(900),U(590));
         for(int i=1;i<Model.Languages.Length;i++) {
             lang.SelectedIndex=i;
+            CheckAssistHeader();
             Check(!resolution.Bounds.IntersectsWith(other.Bounds) && !resolution.Bounds.IntersectsWith(title.Bounds)
                 && !left.Bounds.IntersectsWith(after.Bounds) && !right.Bounds.IntersectsWith(expand.Bounds)
                 && !after.Bounds.IntersectsWith(expand.Bounds) && !brand.Bounds.IntersectsWith(lang.Bounds),
@@ -244,6 +263,7 @@ internal sealed partial class Studio {
               single.rendered==initial&&engine.output==output,"split selectors independent of export");
         output=null;
         manual.PerformClick();await currentTask;
+        Check(!assistMatch.Visible&&!brightnessTip.Visible,"Hide both default conversion tips on entering manual mode");
         var prevLeft=canvas.LeftImage;
         var prevRight=canvas.RightImage;
         var prevHist=histR.values;
@@ -263,6 +283,7 @@ internal sealed partial class Studio {
         Check(!hint.Visible&&LeftCurve.peak==613&&RightCurve.peak==613&&CurrentCurve().peak==613&&
             LeftCurve.type==1&&RightCurve.type==2&&canvas.RightImage==frames[RightCurve],
             "Manual peak change updates both comparison types");
+        Check(!assistMatch.Visible&&!brightnessTip.Visible,"Manual Canon curves keep the tips hidden");
         Snapshot(root,"manual");
         Check(histL.curve==LeftCurve.line&&histR.curve==RightCurve.line&&histL.curve!=histR.curve&&
             !histL.identity&&!histR.identity,"Per-side histogram overlays follow the current peak");
@@ -279,6 +300,7 @@ internal sealed partial class Studio {
         Check(CurrentCurve().peak==769&&left.SelectedIndex==1&&!left.TrySelect(4)&&
             RightCurve.peak==769&&LeftCurve==CurrentCurve(),"Unsupported Type 3 at peak 769 safely returns to current");
         await ResetSettings();
+        CheckAssistHeader();
         await CheckFormats(root);
         await ResetSettings();
         after.PerformClick();await currentTask;
@@ -296,12 +318,14 @@ internal sealed partial class Studio {
         foreach(var mode in new[]{Model.Windows,Model.Shell}) {
             if((engine.dec&(mode==Model.Windows?2:4))==0)continue;
             type.SelectedIndex=mode==Model.Windows?3:4;await currentTask;
+            Check(!assistMatch.Visible&&!brightnessTip.Visible,"Hide Canon tips for "+mode.Name);
             Check(single.rendered==mode&&canvas.RightImage==frames[mode]&&engine.output!=null&&run.Enabled,
                 "system rendering "+mode.Name);
             Check(histR.curve==(mode==Model.Windows?engine.line:null),"System curve availability "+mode.Name);
         }
         auto.PerformClick();await currentTask;
         Check(!isManual&&single.rendered.type==1&&engine.output!=null,"return to camera");
+        CheckAssistHeader();
         if((engine.enc&36)==0) {
             chroma.SelectedIndex=1;await currentTask;
             Check(chroma.SelectedIndex==supportedSampling&&choice!=null&&run.Enabled,"unsupported 4:4:4 cannot replace valid selection");

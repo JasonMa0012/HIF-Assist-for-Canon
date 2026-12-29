@@ -2,9 +2,11 @@
 
 # HIF Assist for Canon
 
-Convierte a SDR las fotos **HEIF HDR PQ** (`.HIF`) capturadas con una cámara Canon. El objetivo es reproducir los colores que ves al activar la **ayuda de visualización HDR** de la cámara.
+Convierte a SDR las fotos **HEIF HDR PQ** (`.HIF`) capturadas con una cámara Canon. En el modo predeterminado **Por cámara**, los colores resultantes coinciden con los que ves al activar la **ayuda de visualización HDR** de la cámara.
 
-**[Descargar para Windows x64 · v0.1.1](https://github.com/JasonMa0012/HIF-Assist-for-Canon/releases/download/v0.1.1/HIF-Assist-for-Canon-v0.1.1-win-x64.zip)**
+> Para comparar colores, ajusta el brillo de la pantalla de la cámara al **nivel medio predeterminado**.
+
+**[Descargar para Windows x64 · v0.1.2](https://github.com/JasonMa0012/HIF-Assist-for-Canon/releases/download/v0.1.2/HIF-Assist-for-Canon-v0.1.2-win-x64.zip)**
 
 Windows 10 (2004+) / 11 · .NET Framework 4.8+
 
@@ -17,5 +19,7 @@ Extrae todo el ZIP y abre `HIF Assist for Canon.exe`. La lectura de archivos HIF
 ![Comparación de PQ y SDR](comparison-en.png)
 
 Las fotos se procesan en tu PC. Las exportaciones pueden conservar datos GPS. Las opciones HEIF dependen del equipo y de los controladores.
+
+Para compilar desde el código fuente, ejecuta [`_Init.bat`](../_Init.bat) una vez. Después, usa [`_Build_And_Run.bat`](../_Build_And_Run.bat) para volver a compilar y abrir la aplicación.
 
 Herramienta independiente. Aún no se ha verificado el color en las pantallas de todos los modelos. [Pruebas de color](../tests/canon.md) · [Compilación](BUILD.md) · [MIT](../LICENSE)

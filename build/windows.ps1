@@ -1,22 +1,81 @@
-param([switch]$SkipNative, [switch]$Test)
+param([switch]$SkipNative, [switch]$Test, [switch]$Initialize)
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot
 $work=Join-Path $root 'tmp\native'
 $out=Join-Path $root 'dist\HIF Assist for Canon'
 $source=Join-Path $root 'native'
+
+# Only _Init.bat opts into installing tools. Use the same probes before and after
+# installation, including standard install locations not yet on this process's PATH.
+function Resolve-BuildTool($name, $package, [scriptblock]$find, [string[]]$options=@()) {
+    $tool=& $find
+    if ($tool) { return $tool }
+    if (!$Initialize) { throw "Missing $name. Run _Init.bat to install the build tools." }
+    if (!(Get-Command winget.exe -ErrorAction SilentlyContinue)) {
+        throw "Missing $name. Install Microsoft App Installer (winget) or install $name manually."
+    }
+    Write-Host "Installing $name..."
+    & winget.exe install --id $package --exact --source winget --accept-package-agreements --accept-source-agreements --disable-interactivity @options | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw "WinGet failed to install $package (exit $LASTEXITCODE)." }
+    $tool=& $find
+    if (!$tool) { throw "Could not locate $name after installing $package. Check the installation and rerun _Init.bat." }
+    return $tool
+}
+
+$node=Resolve-BuildTool 'Node.js' 'OpenJS.NodeJS.LTS' {
+    $cmd=Get-Command node.exe -ErrorAction SilentlyContinue
+    if ($cmd) { return $cmd.Source }
+    $path="$env:ProgramW6432\nodejs\node.exe"
+    if (Test-Path -LiteralPath $path) { return $path }
+}
+$compiler=Resolve-BuildTool '.NET SDK' 'Microsoft.DotNet.SDK.10' {
+    $hosts=@("$env:ProgramW6432\dotnet\dotnet.exe")
+    $cmd=Get-Command dotnet.exe -ErrorAction SilentlyContinue
+    if ($cmd) { $hosts+=$cmd.Source }
+    foreach ($exe in $hosts) {
+        if (!(Test-Path -LiteralPath $exe)) { continue }
+        $dir=Join-Path (Split-Path -Parent $exe) 'sdk'
+        $sdk=Get-ChildItem -LiteralPath $dir -Directory -ErrorAction SilentlyContinue |
+            Where-Object { Test-Path -LiteralPath "$($_.FullName)\Roslyn\bincore\csc.dll" } |
+            Sort-Object {[version]($_.Name.Split('-')[0])} -Descending | Select-Object -First 1
+        if ($sdk) { return @{ dotnet=$exe; csc="$($sdk.FullName)\Roslyn\bincore\csc.dll" } }
+    }
+}
+$dotnet=$compiler.dotnet
+$csc=$compiler.csc
+if (!$SkipNative) {
+    $toolsRoot=[Environment]::GetFolderPath('ProgramFilesX86')
+    $vc=Resolve-BuildTool 'Visual Studio C++ x64 tools' 'Microsoft.VisualStudio.2022.BuildTools' {
+        $lookup="$toolsRoot\Microsoft Visual Studio\Installer\vswhere.exe"
+        if (!(Test-Path -LiteralPath $lookup)) { return }
+        foreach ($vs in (& $lookup -all -prerelease -products '*' -property installationPath)) {
+            $tools=Get-ChildItem -LiteralPath "$vs\VC\Tools\MSVC" -Directory -ErrorAction SilentlyContinue |
+                Where-Object {
+                    (Test-Path -LiteralPath "$($_.FullName)\bin\Hostx64\x64\cl.exe") -and
+                    (Test-Path -LiteralPath "$($_.FullName)\bin\Hostx64\x64\link.exe") -and
+                    (Test-Path -LiteralPath "$($_.FullName)\lib\x64\libcmt.lib")
+                } | Sort-Object Name -Descending | Select-Object -First 1
+            if ($tools) { return $tools.FullName }
+        }
+    } @('--override','--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended')
+    $sdk="$toolsRoot\Windows Kits\10"
+    $ver=Resolve-BuildTool 'Windows SDK' 'Microsoft.WindowsSDK.10.0.26100' {
+        Get-ChildItem -LiteralPath "$sdk\Include" -Directory -ErrorAction SilentlyContinue |
+            Where-Object {
+                (Test-Path -LiteralPath "$($_.FullName)\um\d3d11.h") -and
+                (Test-Path -LiteralPath "$($_.FullName)\cppwinrt\winrt\Windows.Management.Deployment.h") -and
+                (Test-Path -LiteralPath "$sdk\Lib\$($_.Name)\um\x64\windowsapp.lib") -and
+                (Test-Path -LiteralPath "$sdk\Lib\$($_.Name)\ucrt\x64\ucrt.lib")
+            } | Sort-Object {[version]$_.Name} -Descending | Select-Object -First 1 -ExpandProperty Name
+    }
+}
+
 New-Item -Path $work,$out -ItemType Directory -Force | Out-Null
-& node "$PSScriptRoot\resources.cjs" "$work\curves.gz"
+& $node "$PSScriptRoot\resources.cjs" "$work\curves.gz"
 if ($LASTEXITCODE) {throw "Resource generation failed"}
-$dv=Get-ChildItem 'C:\Program Files\dotnet\sdk' -Directory | Where-Object {Test-Path "$($_.FullName)\Roslyn\bincore\csc.dll"} | Sort-Object {[version]($_.Name.Split('-')[0])} -Descending | Select-Object -First 1
-$csc=Join-Path $dv.FullName 'Roslyn\bincore\csc.dll'
 $framework="$env:windir\Microsoft.NET\Framework64\v4.0.30319"
 $refs='mscorlib','System','System.Core','System.Drawing','System.Windows.Forms','System.Web.Extensions' | ForEach-Object { "/r:$framework\$_.dll" }
 if (!$SkipNative) {
-    $lookup='C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe'
-    $vs=& $lookup -all -prerelease -products '*' -property installationPath | Where-Object { Test-Path "$_\VC\Auxiliary\Build\vcvars64.bat" } | Select-Object -First 1
-    $vc=(Get-ChildItem -Directory "$vs\VC\Tools\MSVC" | Where-Object {Test-Path "$($_.FullName)\bin\Hostx64\x64\cl.exe"} | Sort-Object Name -Descending | Select-Object -First 1).FullName
-    $sdk='C:\Program Files (x86)\Windows Kits\10'
-    $ver=(Get-ChildItem -Directory "$sdk\Include" | Where-Object {Test-Path "$($_.FullName)\um\d3d11.h"} | Sort-Object {[version]$_.Name} -Descending | Select-Object -First 1).Name
     $inc="$sdk\Include\$ver"
     $lib="$sdk\Lib\$ver"
     Push-Location $work
@@ -27,9 +86,9 @@ if (!$SkipNative) {
 }
 $flags=@('/nologo','/optimize+','/nostdlib+','/platform:x64','/deterministic','/nowarn:0649')
 if ($Test) {
-    & dotnet $csc @flags @refs /target:exe "/out:$work\check.exe" "$source\Engine.cs" "$root\tests\EngineCheck.cs"
+    & $dotnet $csc @flags @refs /target:exe "/out:$work\check.exe" "$source\Engine.cs" "$root\tests\EngineCheck.cs"
     if ($LASTEXITCODE) {throw 'Test build failed'}
-    & dotnet $csc @flags @refs /target:exe "/out:$work\PickerCheck.exe" "$source\Views.cs" "$source\Glyphs.cs" "$source\Picker.cs" "$root\tests\PickerCheck.cs"
+    & $dotnet $csc @flags @refs /target:exe "/out:$work\PickerCheck.exe" "$source\Views.cs" "$source\Glyphs.cs" "$source\Picker.cs" "$root\tests\PickerCheck.cs"
     if ($LASTEXITCODE) {throw 'Dropdown test build failed'}
     Copy-Item "$out\PQ.Native.dll" $work -Force
 }
@@ -39,10 +98,10 @@ $flags+="/win32icon:$root\store\HIFAssistForCanon.ico"
 $flags+="/win32manifest:$source\PQ.manifest"
 $flags+="/pathmap:$root=."
 $flags+="/codepage:65001"
-& dotnet $csc @flags @refs /target:winexe "/out:$out\HIF Assist for Canon.exe" @files
+& $dotnet $csc @flags @refs /target:winexe "/out:$out\HIF Assist for Canon.exe" @files
 if ($LASTEXITCODE) {throw 'Windows UI build failed'}
 if ($Test) {
-    & dotnet $csc @flags @refs /define:TEST /target:exe "/out:$work\Integration.exe" @files "$root\tests\NativeTests.cs" "$root\tests\CapabilityTests.cs" "$root\tests\SnapshotTests.cs"
+    & $dotnet $csc @flags @refs /define:TEST /target:exe "/out:$work\Integration.exe" @files "$root\tests\NativeTests.cs" "$root\tests\CapabilityTests.cs" "$root\tests\SnapshotTests.cs"
     if ($LASTEXITCODE) {throw 'Integration test build failed'}
 }
 Copy-Item -LiteralPath "$root\LICENSE" -Destination $out -Force
