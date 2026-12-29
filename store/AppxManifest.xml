@@ -28,7 +28,7 @@
     <Application Id="HIFAssistForCanon" Executable="HIF Assist for Canon.exe"
                  uap10:RuntimeBehavior="packagedClassicApp" uap10:TrustLevel="mediumIL">
       <uap:VisualElements DisplayName="HIF Assist for Canon"
-                          Description="Convert HDR PQ photos to 10-bit SDR HEIF locally."
+                          Description="Convert Canon HDR PQ photos to SDR HEIF, JPG or PNG locally."
                           Square44x44Logo="Assets\Logo44.png"
                           Square150x150Logo="Assets\Logo150.png" BackgroundColor="transparent" />
     </Application>

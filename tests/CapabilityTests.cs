@@ -30,6 +30,13 @@ internal sealed partial class Studio {
             }
         }
         Check(matrix,"All 64 CPU/GPU format masks for automatic and explicit devices");
+        device.enc8=9;device.enc=8;
+        Check(Availability.Encoder(device,420,1,T,8)==null && encoderReason(420,1)!=null &&
+            Availability.Chroma(device,420,1,T,8)==null && chromaReason(420,1)!=null &&
+            Availability.Depth(device,16,T)!=null,"Independent 8/10 bit CPU/GPU capabilities");
+        device.enc8=0;
+        Check(Availability.Depth(device,8,T)?.Contains("8")==true && Availability.Depth(device,10,T)==null,
+            "No 8-bit HEVC encoder leaves 10-bit available");
         device.enc=1;
         Check(encoderReason(422,0)==null && chromaReason(420,0)==null && encoderReason(420,1)==null &&
             encoderReason(420,2)?.Contains("GPU")==true,"Recover from unsupported 422 on CPU-only 420 host");

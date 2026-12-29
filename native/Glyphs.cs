@@ -5,7 +5,7 @@ using System.Drawing.Drawing2D;
 internal enum Glyph {
     None, Photo, Folder, Help, Reset, Close, Plus, Export, Camera, Sliders,
     Before, Compare, After, Expand, Collapse, Pause, Play, Stop, Language, Theme,
-    Chevron, Check, Settings, Info, File, Cpu, Gpu, Warn, Curve, Screen
+    Chevron, Check, Settings, Info, File, Cpu, Gpu, Warn, Curve, Screen, Sun, Moon, Drag
 }
 
 internal static class Glyphs {
@@ -14,6 +14,7 @@ internal static class Glyphs {
     internal static void Draw(Graphics g, Glyph glyph, Rectangle bounds, Color color) {
         int size=Math.Min(bounds.Width,bounds.Height);
         if(glyph==Glyph.None || size<=0)return;
+        if(glyph==Glyph.Theme)glyph=Ink.light?Glyph.Sun:Glyph.Moon;
         var state=g.Save();
         try {
             g.TranslateTransform(bounds.X+(bounds.Width-size)/2f,bounds.Y+(bounds.Height-size)/2f);
@@ -84,6 +85,11 @@ internal static class Glyphs {
                         Path(6,8,2,12,6,16);Line(2,12,8.5f,12);
                         Path(18,8,22,12,18,16);Line(22,12,15.5f,12);
                         break;
+                    case Glyph.Drag:
+                        pen.Width=2.5f;
+                        Path(8.5f,6.5f,3,12,8.5f,17.5f);
+                        Path(15.5f,6.5f,21,12,15.5f,17.5f);
+                        break;
                     case Glyph.Expand:
                         Path(9,3,3,3,3,9);Path(15,3,21,3,21,9);
                         Path(9,21,3,21,3,15);Path(15,21,21,21,21,15);
@@ -102,10 +108,28 @@ internal static class Glyphs {
                         Box(5,5,14,14);
                         break;
                     case Glyph.Language:
-                        Ring(12,12,9.5f);g.DrawEllipse(pen,8,2.5f,8,19);Line(2.5f,12,21.5f,12);
+                        // A / 文 as strokes so the icon also works without CJK fonts.
+                        Path(1.5f,14,6,2.5f,10.5f,14);Line(3.2f,10,8.8f,10);
+                        Line(16.5f,6,16.5f,9);Line(11.5f,9,22.5f,9);
+                        g.DrawBezier(pen,20,9,19,15,16,19,11.5f,21.5f);
+                        g.DrawBezier(pen,13,12.5f,14.5f,17,18.5f,20,22,21.5f);
                         break;
-                    case Glyph.Theme:
-                        Ring(12,12,9.5f);g.FillPie(brush,5,5,14,14,90,180);
+                    case Glyph.Sun:
+                        Ring(12,12,5);
+                        for(int i=0;i<8;i++) {
+                            float x=(float)Math.Cos(i*Math.PI/4),y=(float)Math.Sin(i*Math.PI/4);
+                            Line(12+8*x,12+8*y,12+10.5f*x,12+10.5f*y);
+                        }
+                        break;
+                    case Glyph.Moon:
+                        using(var moon=new GraphicsPath()) {
+                            moon.AddBezier(11,2.5f,6,3,2.5f,7,2.5f,12);
+                            moon.AddBezier(2.5f,12,2.5f,17.25f,6.75f,21.5f,12,21.5f);
+                            moon.AddBezier(12,21.5f,17,21.5f,21,18,21.5f,13);
+                            moon.AddBezier(21.5f,13,14.5f,15.5f,8.5f,9.5f,11,2.5f);
+                            moon.CloseFigure();
+                            g.DrawPath(pen,moon);
+                        }
                         break;
                     case Glyph.Chevron:
                         pen.Width=2;Path(5.5f,9,12,15.5f,18.5f,9);

@@ -12,8 +12,10 @@ internal sealed partial class Studio {
     void Snapshot(string root,string name) {
         using(var frame=new Bitmap(Width,Height)) {
             DrawToBitmap(frame,new Rectangle(Point.Empty,Size));
-            int w=Math.Min(frame.Width,1440);
-            using(var small=new Bitmap(frame,w,frame.Height*w/frame.Width))
+            int w=Math.Min(ClientSize.Width,1440);
+            var origin=PointToScreen(Point.Empty);
+            using(var client=frame.Clone(new Rectangle(origin.X-Left,origin.Y-Top,ClientSize.Width,ClientSize.Height),frame.PixelFormat))
+            using(var small=new Bitmap(client,w,client.Height*w/client.Width))
                 small.Save(Path.Combine(root,name+".png"),ImageFormat.Png);
         }
     }
@@ -38,6 +40,52 @@ internal sealed partial class Studio {
                 h.tiles.Length==32*ids.Length&&ids.Select((id,i)=>h.tiles[32*i+31]==(byte)id).All(v=>v),
                 "BMFF framing, range, item order and orientation "+name);
         }
+    }
+
+    async Task CheckFormats(string root) {
+        customFolder=Directory.CreateDirectory(Path.Combine(root,"formats")).FullName;
+        destination.SelectedIndex=1;
+        async Task<long> Save(string stem,string extension) {
+            template.Text=stem+".heif";
+            string name=stem+"."+extension;
+            Check(run.Enabled&&example.Text==name&&run.Text.Contains(extension.ToUpperInvariant())&&
+                nameFrame.Extension=="."+extension,"UI target "+name);
+            run.PerformClick();await currentTask;
+            Check(saved[0]==Path.Combine(customFolder,name)&&File.Exists(saved[0]),"Export "+name);
+            return new FileInfo(saved[0]).Length;
+        }
+        fileFormat.SelectedIndex=1;await currentTask;
+        Check(Bits==8&&!depth.TrySelect(1)&&!depth.TrySelect(2)&&!encoder.Visible&&!chroma.Visible&&
+            Settings().compression==92&&choice==null&&run.Enabled,"JPEG accepts 8 bits and bypasses HEVC encoding");
+        long original=await Save("jpg8","jpg");
+        preset.SelectedIndex=0;await currentTask;
+        Check(await Save("compact","jpg")<original,"JPG quality changes output");
+        run.PerformClick();await currentTask;
+        Check(Path.GetFileName(saved[0])=="compact_2.jpg","JPG collision keeps its extension");
+        fileFormat.SelectedIndex=2;await currentTask;
+        Check(Bits==16&&!depth.TrySelect(1)&&Settings().compression==6,"PNG defaults to high precision");
+        long standard=await Save("png16","png");
+        preset.SelectedIndex=0;await currentTask;
+        Check(await Save("raw","png")>standard,"PNG compression size");
+        preset.SelectedIndex=3;await currentTask;
+        depth.SelectedIndex=0;await currentTask;
+        Check(Bits==8&&Settings().compression==9,"PNG maximum compression and 8-bit selection");
+        await Save("png8","png");
+        fileFormat.SelectedIndex=1;await currentTask;
+        Check(Settings().compression==10&&Bits==8,"Independent quality per format");
+        fileFormat.SelectedIndex=0;await currentTask;
+        Check(Bits==10&&!depth.TrySelect(2)&&Settings().preset==1&&choice!=null&&chroma.Visible&&encoder.Visible,
+            "Return to 10-bit HEIF");
+        if(engine.enc8!=0) {
+            depth.SelectedIndex=0;await currentTask;
+            if(!run.Enabled) {
+                encoder.SelectedIndex=0;await currentTask;
+                chroma.SelectedIndex=Enumerable.Range(0,chroma.Count).First(i=>chroma.Reason(i)==null);
+                await currentTask;
+            }
+            Check(Bits==8&&Settings().Options().bits==8&&choice!=null,"Select 8-bit HEIF encoder");
+            await Save("heif8","heif");
+        } else Check(!depth.TrySelect(0),"8-bit HEIF unsupported on this machine");
     }
 
     async Task Integration(string root,string[] inputs) {
@@ -82,15 +130,20 @@ internal sealed partial class Studio {
             lang.SelectedIndex=i;
             Check(locale==i-1&&heading.Text==Model.Words["转换设置"][locale],"language "+Model.Languages[i]);
         }
-        lang.SelectedIndex=0;
+        lang.SelectedIndex=0;destination.SelectedIndex=0;
         theme.SelectedIndex=1;
         Check(Ink.light&&BackColor==Ink.Base,"light theme");
         lang.SelectedIndex=1;
         Snapshot(root,"home");
         Check(brand.Text==AppName && Text==AppName && !brand.Bounds.IntersectsWith(subtitle.Bounds),
             "Window and logo use full app name");
-        Check(choose.Symbol==Glyph.Photo&&run.Symbol==Glyph.Export&&lang.Symbol==Glyph.Language,
+        Check(choose.Symbol==Glyph.Photo&&run.Symbol==Glyph.Export&&lang.Symbol==Glyph.Language&&
+            theme.RowIcon(1)==Glyph.Sun&&theme.RowIcon(2)==Glyph.Moon,
             "Native action and preference icons");
+        Check(codecGuide.Visible&&new Uri(CodecGuideUrl).Host=="support.microsoft.com"&&CodecGuideUrl.Contains("/zh-cn/"),
+            "Microsoft installation guide follows the app language");
+        Check(!status.Visible&&depth.Visible&&Bits==10&&fileFormat.Text=="HEIF"&&nameFrame.Extension==".heif",
+            "Default HEIF source depth and uncluttered idle footer");
         Check(!nameFrame.Bounds.IntersectsWith(insert.Bounds) && nameFrame.Contains(template),"Filename in rounded field");
         ActiveControl=camera;
         camera.Step(1,1);await currentTask;
@@ -98,6 +151,7 @@ internal sealed partial class Studio {
         camera.Step(0,-1);await currentTask;
         Check(ActiveControl==camera && camera.SelectedIndex==0,"Repeated camera selection retains focus");
         theme.SelectedIndex=2;
+        ActiveControl=null;
         Snapshot(root,"dark");
         using(var probe=new Picker()) {
             probe.SetItems(new[]{"auto","cpu","gpu"},0);
@@ -105,9 +159,9 @@ internal sealed partial class Studio {
             probe.Step(1,1);Check(probe.SelectedIndex==2,"Keyboard skips disabled encoder forward");
             probe.Step(1,-1);Check(probe.SelectedIndex==0,"Keyboard skips disabled encoder backward");
         }
-        foreach(Picker picker in new[]{chroma,encoder,type,lang}) {
+        foreach(Picker picker in new[]{chroma,encoder,type,lang,depth,right}) {
             using(var menu=picker.CreateMenu()) {
-                Check(menu.Items.Count==picker.Count,"Menu options for "+picker.AccessibleName);
+                Check(menu.Items.Count==picker.Count&&!menu.ShowItemToolTips,"Menu options for "+picker.AccessibleName);
                 int initialIndex=picker.SelectedIndex;
                 for(int i=0;i<picker.Count;i++) {
                     var row=(ChoiceMenu.Row)menu.Items[i];
@@ -119,7 +173,11 @@ internal sealed partial class Studio {
                             "Disabled menu row explains and rejects selection "+picker.AccessibleName+" "+i);
                     }
                 }
-                string id=picker==encoder?"encoder":picker==chroma?"sampling":picker==type?"curves":"languages";
+                string id=picker==encoder?"encoder":picker==chroma?"sampling":picker==type?"curves":
+                    picker==depth?"depth":picker==right?"compare-menu":"languages";
+                if(picker==right)
+                    Check(picker.Count==7&&menu.Items[2].Text=="Type 1"&&menu.Items[4].Text=="Type 3",
+                        "Comparison offers one row per type without peak permutations");
                 using(var frame=new Bitmap(menu.Width,menu.Height)) {
                     menu.DrawToBitmap(frame,new Rectangle(Point.Empty,menu.Size));
                     frame.Save(Path.Combine(root,id+".png"),ImageFormat.Png);
@@ -165,10 +223,24 @@ internal sealed partial class Studio {
         var output=engine.output;
         left.SelectedIndex=2;await currentTask;
         right.SelectedIndex=3;await currentTask;
-        Check(LeftCurve==compareCurves[0]&&RightCurve==compareCurves[1]&&
+        Check(LeftCurve.type==1&&RightCurve.type==2&&LeftCurve.peak==initial.peak&&RightCurve.peak==initial.peak&&
               canvas.LeftImage==frames[LeftCurve]&&canvas.RightImage==frames[RightCurve]&&
               single.rendered==initial&&engine.output==output,"split selectors independent of export");
         output=null;
+        manual.PerformClick();await currentTask;
+        peak.SelectedIndex=0;await currentTask;
+        Check(!hint.Visible&&LeftCurve.peak==613&&RightCurve.peak==613&&CurrentCurve().peak==613&&
+            LeftCurve.type==1&&RightCurve.type==2&&canvas.RightImage==frames[RightCurve],
+            "Manual peak change updates both comparison types");
+        Snapshot(root,"manual");
+        left.SelectedIndex=4;await currentTask;
+        type.SelectedIndex=1;await currentTask;
+        peak.SelectedIndex=peak.Count-1;await currentTask;
+        Check(CurrentCurve().peak==769&&left.SelectedIndex==1&&!left.TrySelect(4)&&
+            RightCurve.peak==769&&LeftCurve==CurrentCurve(),"Unsupported Type 3 at peak 769 safely returns to current");
+        await ResetSettings();
+        await CheckFormats(root);
+        await ResetSettings();
         after.PerformClick();await currentTask;
         Check(canvas.view==2&&!left.Visible&&!right.Visible&&canvas.RightImage==frames[initial],"after view");
         expand.PerformClick();
@@ -256,6 +328,23 @@ internal sealed partial class Studio {
             "cancel leaves finished files intact");
         run.PerformClick();await currentTask;
         Check(saved.All(File.Exists)&&failures.All(f=>f==null)&&meter.Value==meter.Maximum,"retry after cancel");
+        if(args.Length>5) {
+            string[] extra=args.Skip(5).ToArray();
+            int prev=reads;
+            Drop(extra);await currentTask;
+            customFolder=Directory.CreateDirectory(Path.Combine(root,"raster")).FullName;
+            destination.SelectedIndex=1;
+            template.Text="{n}";
+            foreach(int format in new[]{1,2}) {
+                fileFormat.SelectedIndex=format;await currentTask;
+                Check(files.Length==extra.Length&&reads==prev&&run.Enabled,"Batch format switch is lazy "+format);
+                run.PerformClick();await currentTask;
+                prev+=extra.Length;
+                Check(reads==prev&&saved.All(File.Exists)&&failures.All(f=>f==null),
+                    "Real batch "+fileFormat.Text+" "+String.Join(" / ",failures));
+            }
+            await ResetSettings();
+        }
         Check(!Directory.EnumerateFiles(root,".pqs-*.tmp",SearchOption.AllDirectories).Any(),
             "no partial outputs");
         Check(Enumerable.Range(0,2).All(i=>File.ReadAllBytes(inputs[i]).SequenceEqual(original[i])),

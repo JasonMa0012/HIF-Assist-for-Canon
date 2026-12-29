@@ -107,17 +107,17 @@ internal sealed class Picker : ActionButton {
 
 // Keep the full reason on the row itself. Disabled ToolStripMenuItems also
 // participate in WinForms' built-in keyboard navigation and overflow scrolling.
-internal sealed class ChoiceMenu : ContextMenuStrip {
-    readonly Control anchor;
+internal sealed class ChoiceMenu : ContextMenuStrip,IMessageFilter {
+    readonly ActionButton anchor;
     readonly Font detail;
     readonly float scale;
     int U(int n)=>(int)Math.Round(n*scale);
-    internal ChoiceMenu(Control anchor) {
+    internal ChoiceMenu(ActionButton anchor) {
         this.anchor=anchor;
         scale=Math.Max(1,anchor.Font.Size/14f);
         Font=anchor.Font;
         detail=new Font(Font.FontFamily,U(12),FontStyle.Regular,GraphicsUnit.Pixel);
-        ShowImageMargin=false;ShowCheckMargin=false;ShowItemToolTips=true;
+        ShowImageMargin=false;ShowCheckMargin=false;ShowItemToolTips=false;
         BackColor=Ink.Panel;ForeColor=Ink.Text;
         Renderer=new Border();
         Padding=new Padding(U(5));
@@ -148,25 +148,67 @@ internal sealed class ChoiceMenu : ContextMenuStrip {
             row.Size=new Size(w-Padding.Horizontal,U(33)+extra);
             h+=row.Height;
         }
-        Size=new Size(w,Math.Min(h,screen.Height-U(30)));
+        SizeTo(w,Math.Min(h,screen.Height-U(30)));
+    }
+    void SizeTo(int width,int height) {
+        Size=new Size(width,height);
         using(var clip=Ink.Round(ClientRectangle,U(10)))Region=new Region(clip);
     }
     internal void Open() {
+        var open=anchor.Popup;
+        if(open!=null) {
+            open.Close();
+            if(open!=this)Dispose();
+            return;
+        }
         var screen=Screen.FromControl(anchor).WorkingArea;
         var origin=anchor.PointToScreen(Point.Empty);
         int x=Math.Max(screen.Left+U(4),Math.Min(origin.X,screen.Right-Width-U(4)));
-        int y=origin.Y+anchor.Height+U(5);
-        if(y+Height>screen.Bottom)y=Math.Max(screen.Top+U(4),origin.Y-U(5)-Height);
+        // Long lists scroll on the roomier side without covering the button.
+        int gap=U(5);
+        int above=origin.Y-screen.Top-2*gap,below=screen.Bottom-origin.Y-anchor.Height-2*gap;
+        if(Height>Math.Max(above,below))SizeTo(Width,Math.Max(above,below));
+        int y=Height<=below?origin.Y+anchor.Height+gap:origin.Y-gap-Height;
         Closed+=(s,e)=>{
+            Detach();
             if(!anchor.IsDisposed&&anchor.IsHandleCreated)anchor.BeginInvoke(new Action(Dispose));
             else Dispose();
         };
-        Show(new Point(x,y));
+        anchor.Popup=this;
+        Application.AddMessageFilter(this);
+        try {Show(new Point(x,y));}
+        finally {if(!Visible)Dispose();}
+        if(!Visible)return;
         var current=Items.Cast<Row>().FirstOrDefault(r=>r.Current&&r.Enabled);
-        current?.Select();
+        if(current==null)return;
+        if(current.Bounds.Bottom<=DisplayRectangle.Bottom)current.Select();
+        else {
+            // Select() alone can leave the check mark below the visible list.
+            // Native navigation also scrolls and skips disabled options.
+            var previous=Items.Cast<Row>().TakeWhile(r=>r!=current).LastOrDefault(r=>r.Enabled);
+            previous?.Select();
+            ProcessDialogKey(previous==null?Keys.Home:Keys.Down);
+        }
+    }
+    // WinForms dismisses the popup before dispatching an outside press.
+    // Consume only the press on this menu's own button in the same dispatch.
+    bool IMessageFilter.PreFilterMessage(ref Message m) {
+        const int WM_LBUTTONDOWN=0x201,WM_LBUTTONDBLCLK=0x203;
+        if((m.Msg!=WM_LBUTTONDOWN&&m.Msg!=WM_LBUTTONDBLCLK)||
+           !anchor.IsHandleCreated||m.HWnd!=anchor.Handle)return false;
+        if(Visible)Close();
+        return true;
+    }
+    void Detach() {
+        if(anchor.Popup!=this)return;
+        Application.RemoveMessageFilter(this);
+        anchor.Popup=null;
     }
     protected override void Dispose(bool disposing) {
-        if(disposing)detail.Dispose();
+        if(disposing) {
+            Detach();
+            detail.Dispose();
+        }
         base.Dispose(disposing);
     }
 
@@ -193,7 +235,7 @@ internal sealed class ChoiceMenu : ContextMenuStrip {
             this.menu=menu;Reason=reason;Current=current;Symbol=symbol;
             AutoSize=false;Margin=Padding.Empty;Padding=Padding.Empty;
             Enabled=reason==null;Text=text;AccessibleName=text;
-            AccessibleDescription=reason;ToolTipText=reason;
+            AccessibleDescription=reason;
         }
         protected override void OnPaint(PaintEventArgs e) {
             var g=e.Graphics;

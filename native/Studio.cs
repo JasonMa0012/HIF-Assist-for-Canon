@@ -9,13 +9,14 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("HIF Assist for Canon")]
 [assembly: AssemblyProduct("HIF Assist for Canon")]
-[assembly: AssemblyVersion("1.0.0.0")]
+[assembly: AssemblyVersion("0.1.0.0")]
+[assembly: AssemblyInformationalVersion("0.1.0")]
 
 internal sealed partial class Studio : Form {
     const string AppName="HIF Assist for Canon";
     readonly Engine engine=new Engine();
     readonly CancellationTokenSource closing=new CancellationTokenSource();
-    readonly Curve[] compareCurves=Model.Curves.Concat(new[]{Model.Windows,Model.Shell}).ToArray();
+    static readonly int[] compareTypes={1,2,3,0,-1};
     readonly Dictionary<Curve,Preview> frames=new Dictionary<Curve,Preview>();
     readonly bool testing;
     readonly string[] args;
@@ -84,12 +85,14 @@ internal sealed partial class Studio : Form {
     void Bind() {
         lang.SelectedIndexChanged+=(s,e)=>Preferences();
         theme.SelectedIndexChanged+=(s,e)=>Preferences();
+        codecGuide.Click+=(s,e)=>OpenCodecGuide();
         guide.Click+=(s,e)=>MessageBox.Show(this,String.Join("\n\n",new[]{
             "照片仅在本机处理。转换需要 Windows 上可用的 HEVC 组件。可选的采样格式与硬件加速取决于本机编码器。",
             "导入 10 位 BT.2020 HDR PQ 照片。默认机型为 EOS R5 Mark II。自动模式逐张读取峰值，缺失时采用 721。手动模式可直接指定曲线。",
             "在对比视图中独立选择左右曲线，拖动分隔线查看差异。对比选择不影响导出。原始 PQ 展示未经色调映射的码值。",
             "Windows 模式直接调用系统。Direct2D 使用系统 HDR 色调映射，资源管理器使用 8 位缩略图颜色。导出为 10 位也不会增加缩略图的色彩精度。",
             "多张照片只加入队列。点击导出后逐张转换并直接写入目标目录。",
+            "HEIF 默认与原片同为 10 位。JPG 使用 8 位。PNG 默认以 16 位保留精度，压缩等级不影响画质。",
             "自动模式在本机试编码，选择速度最快的可用编码器。若不支持 10 位 4:2:2 且 GPU 支持 4:2:0，会自动改用 GPU 4:2:0。",
             "编码质量和色度采样可独立设置。并行度限制同时处理图块的线程数。",
             "自动并行度显示两个数，依次为解码与颜色转换的线程上限、编码的线程上限。",
@@ -110,7 +113,11 @@ internal sealed partial class Studio : Form {
         reset.Click+=(s,e)=>{
             binding=true;isManual=false;customFolder=null;
             camera.Restore(0);encoder.Restore(0);parallel.Restore(0);destination.Restore(0);chroma.Restore(0);
-            type.SelectedIndex=0;preset.SelectedIndex=1;SetPeaks(721);
+            type.SelectedIndex=0;SetPeaks(721);
+            fileFormat.Restore(0);
+            depthSelections=DefaultDepths();
+            qualitySelections=DefaultQuality();
+            FormatChoices();
             template.Text="{name}_SDR";left.SelectedIndex=0;right.SelectedIndex=1;
             binding=false;Configure(true,true);
         };
@@ -126,8 +133,28 @@ internal sealed partial class Studio : Form {
             SetPeaks(int.TryParse(peak.Text,out int p)?p:721);Configure(false,true);
         };
         foreach(var c in new[]{camera,peak})c.SelectedIndexChanged+=(s,e)=>Configure(false,true);
+        fileFormat.SelectedIndexChanged+=(s,e)=>{
+            if(binding)return;
+            FormatChoices();
+            Configure(true,false,false);
+        };
+        depth.SelectedIndexChanged+=(s,e)=>{
+            if(binding)return;
+            depthSelections[fileFormat.SelectedIndex]=depth.SelectedIndex;
+            if(IsHeif) {
+                // A pinned device or sampling may not be present at the new depth.
+                if(fallback) {encoder.Restore(0);chroma.Restore(0);}
+                if(encoder.Reason(encoder.SelectedIndex)!=null)encoder.Restore(0);
+                if(chroma.Reason(chroma.SelectedIndex)!=null)chroma.Restore(0);
+            }
+            Configure(true,false);
+        };
         foreach(var c in new[]{chroma,encoder,parallel,preset})
-            c.SelectedIndexChanged+=(s,e)=>Configure(true,false,c==chroma||c==encoder);
+            c.SelectedIndexChanged+=(s,e)=>{
+                if(binding)return;
+                qualitySelections[fileFormat.SelectedIndex]=preset.SelectedIndex;
+                Configure(true,false,c==chroma||c==encoder);
+            };
         destination.SelectedIndexChanged+=(s,e)=>{if(!binding){message="";UpdateState();}};
         template.TextChanged+=(s,e)=>{if(!binding){message="";UpdateState();}};
         chooseDir.Click+=(s,e)=>{
@@ -159,6 +186,17 @@ internal sealed partial class Studio : Form {
             UpdateState();
         };
         stop.Click+=(s,e)=>{batchCancel?.Cancel(); resume?.TrySetResult(true);};
+    }
+
+    string CodecGuideUrl=>"https://support.microsoft.com/"+
+        new[]{"zh-cn","zh-tw","en-us","ja-jp","ko-kr","de-de","fr-fr","es-es"}[locale]+
+        "/windows/apps/photos/photos-app-video-editor-error-can-t-view-this-file-type";
+    void OpenCodecGuide() {
+        try {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(CodecGuideUrl){UseShellExecute=true});
+        } catch(Exception e) when(e is System.ComponentModel.Win32Exception||e is InvalidOperationException) {
+            MessageBox.Show(this,CodecGuideUrl,T("编码器安装指南"));
+        }
     }
 
     void OpenFiles(object sender,EventArgs e) {
@@ -203,6 +241,7 @@ internal sealed partial class Studio : Form {
         if(ex is UnauthorizedAccessException)return T("无法访问源文件夹");
         switch(ex.Message.Split(':')[0]){
             case "name":return T("文件名模板无效");
+            case "jpegmeta":return T("元数据过大，请改用 PNG 或 HEIF");
             case "format":return T("照片格式或尺寸不受支持");
             case "encoder":return T("编码器不可用");
             case "codec":return T("本机 HEVC 扩展不可用，无法确认授权或调用解码器");
@@ -214,6 +253,31 @@ internal sealed partial class Studio : Form {
     }
 
     static readonly int[] types={3,1,2,0,-1},formats={422,444,420};
+    static readonly int[] depths={8,10,16},jpegQuality={10,25,40,50,60,70,75,80,85,90,92,95,98,100},pngLevels={0,1,6,9};
+    // Heif.Read accepts 10-bit PQ sources only. Preserve that depth on HEIF,
+    // choose the smallest lossless container on PNG and use baseline JPEG.
+    static int[] DefaultDepths()=>new[]{1,0,2};
+    static int[] DefaultQuality()=>new[]{1,Array.IndexOf(jpegQuality,92),2};
+    int[] depthSelections=DefaultDepths(),qualitySelections=DefaultQuality();
+    bool IsHeif=>fileFormat.SelectedIndex==0;
+    bool IsJpeg=>fileFormat.SelectedIndex==1;
+    int Bits=>depths[Math.Max(0,depth.SelectedIndex)];
+    string DepthReason(int i) {
+        if(IsHeif)return i==2?T("HEIF 仅支持 8 或 10 位"):Availability.Depth(engine,depths[i],T);
+        if(IsJpeg)return i==0?null:T("JPG 仅支持 8 位");
+        return i==1?T("PNG 仅支持 8 或 16 位"):null;
+    }
+    void FormatChoices() {
+        int index=fileFormat.SelectedIndex;
+        depth.Restore(depthSelections[index]);
+        fields[preset].Text=preset.AccessibleName=T(IsHeif?"编码质量":IsJpeg?"JPG 质量":"无损压缩等级");
+        string[] choices=IsHeif?new[]{T("紧凑")+" · QP 18",T("标准")+" · QP 12",T("高质量")+" · QP 6"}:
+            IsJpeg?jpegQuality.Select(p=>p+"%").ToArray():
+            new[]{"0 · "+T("无压缩"),"1 · "+T("快速"),"6 · "+T("标准"),"9 · "+T("高压缩")};
+        Choices(preset,choices,qualitySelections[index]);
+        tip.SetToolTip(parallel,T(IsHeif?"自动并行度显示两个数，依次为解码与颜色转换的线程上限、编码的线程上限。":
+            "限制解码与颜色转换的线程数"));
+    }
     string Target=>customFolder??(files.Length>0?Path.GetDirectoryName(files[0]):null);
     int Mode=>encoder.SelectedIndex==1?1:encoder.SelectedIndex==2?2:0;
     int Provider=>Math.Max(0,encoder.SelectedIndex-2);
@@ -226,7 +290,26 @@ internal sealed partial class Studio : Form {
         return Model.Curves.First(c=>c.type==id&&c.peak==code);
     }
     Curve CurrentCurve()=>isManual?ManualCurve():Model.Select(Math.Max(0,camera.SelectedIndex),single?.source.peak??0);
-    Curve Side(Picker box)=>box.SelectedIndex<1?Model.PQ:box.SelectedIndex==1?CurrentCurve():compareCurves[box.SelectedIndex-2];
+    int ComparisonPeak {
+        get {
+            int code=CurrentCurve().peak;
+            return code>0?code:Model.Select(camera.SelectedIndex,single?.source.peak??0).peak;
+        }
+    }
+    string ComparisonReason(int i) {
+        int id=i==0?9:i==1?CurrentCurve().type:compareTypes[i-2];
+        if(id==3&&ComparisonPeak==769)return T("Type 3 不支持峰值 769");
+        return Availability.Curve(engine,id,T);
+    }
+    Curve Side(Picker box) {
+        int i=box.SelectedIndex;
+        if(i<1)return Model.PQ;
+        if(i==1)return CurrentCurve();
+        int id=compareTypes[i-2];
+        if(id<=0)return id==0?Model.Windows:Model.Shell;
+        int code=ComparisonPeak;
+        return Model.Curves.Find(c=>c.type==id&&c.peak==code)??CurrentCurve();
+    }
     Curve LeftCurve=>canvas.view==1?Side(left):Model.PQ;
     Curve RightCurve=>canvas.view==1?Side(right):CurrentCurve();
     string CurveName(Curve c)=>c==Model.PQ?T("原始 PQ"):c==Model.Shell?T("Windows · 资源管理器"):
@@ -234,7 +317,9 @@ internal sealed partial class Studio : Form {
     OutputSettings Settings()=>new OutputSettings {
         camera=Math.Max(0,camera.SelectedIndex),manual=isManual?ManualCurve():null,
         template=template.Text,folder=destination.SelectedIndex==1?Target:null,chroma=Chroma,
-        mode=Mode,provider=Provider,preset=preset.SelectedIndex,lanes=Lanes
+        mode=Mode,provider=Provider,preset=IsHeif?preset.SelectedIndex:1,lanes=Lanes,
+        format=fileFormat.Text.ToLowerInvariant(),bits=Bits,
+        compression=IsHeif?0:(IsJpeg?jpegQuality:pngLevels)[preset.SelectedIndex]
     };
     void SetPeaks(int code) {
         var list=Model.Curves.Where(c=>c.type==types[Math.Max(0,type.SelectedIndex)]).Select(c=>c.peak).ToList();
@@ -248,20 +333,22 @@ internal sealed partial class Studio : Form {
     void DeviceNames() {
         string name=T("自动");
         var generic=new[]{name+(choice==null||encoder.SelectedIndex>0?"":choice.mode==1?" · CPU":" · GPU"),"CPU","GPU"};
-        Choices(encoder,generic.Concat(engine.providers.Select(p=>((p.flags&56)!=0?"GPU":"CPU")+" · "+p.name)),encoder.SelectedIndex);
-        string opt=choice==null?name:T("自动 · {0}",engine.threads+" / "+choice.lanes);
+        Choices(encoder,generic.Concat(engine.providers.Select(p=>(((p.flags|p.flags8)&56)!=0?"GPU":"CPU")+" · "+p.name)),encoder.SelectedIndex);
+        string opt=!IsHeif?T("自动 · {0}",engine.threads):choice==null?name:T("自动 · {0}",engine.threads+" / "+choice.lanes);
         Choices(parallel,new[]{opt}.Concat(Enumerable.Range(1,engine.threads).Select(i=>i.ToString())),parallel.SelectedIndex);
         tip.SetToolTip(encoder,ProviderName());
     }
     async Task Detect(bool resolve=true) {
         choice=null;
+        if(!IsHeif){DeviceNames();return;}
+        int flags=engine.Flags(Bits);
         if(resolve) {
-            fallback=OutputSettings.Fallback(engine.enc,Chroma,Mode,Provider);
+            fallback=OutputSettings.Fallback(flags,Chroma,Mode,Provider);
             if(fallback) {
                 binding=true;chroma.Restore(2);encoder.Restore(2);binding=false;
             }
         }
-        if(engine.enc==0){DeviceNames();return;}
+        if(flags==0){DeviceNames();return;}
         operation="正在测试编码速度…";UpdateState();
         Request request=Settings().Options();
         try {choice=await Task.Run(()=>engine.Tune(request));}
@@ -270,6 +357,7 @@ internal sealed partial class Studio : Form {
     }
     void Configure(bool tune,bool color,bool resolve=true) {
         if(binding||working)return;
+        if(tune&&!IsHeif){choice=null;message="";DeviceNames();UpdateState();return;}
         Launch(tune?"正在测试编码速度…":"正在生成预览",async()=>{
             if(files.Length>1)RefreshList();
             if(tune)await Detect(resolve);
@@ -366,15 +454,18 @@ internal sealed partial class Studio : Form {
         pause.Symbol=resume==null?Glyph.Pause:Glyph.Play;
         var curve=CurrentCurve();
         curvePlot.values=curve==Model.Windows?engine.line:curve.line;
-        hint.Text=curve==Model.Shell?T("资源管理器返回 8 位颜色，导出为 10 位"):
-            curve==Model.Windows?T("由系统直接渲染，不使用模拟曲线"):
-            isManual?T("所有照片使用所选曲线和峰值码值"):
-            many?T("自动读取每张照片的峰值码值"):
+        hint.Text=isManual?"":many?T("自动读取每张照片的峰值码值"):
             CurveName(curve)+"  ·  "+(single==null?T("从照片读取峰值码值，默认使用 721"):
             single.source.peak!=curve.peak?T("未读到支持的峰值码值，使用 721"):
             single.source.peak==769 && Model.Types[camera.SelectedIndex]==3?T("峰值 769，已切换至 Type 1"):
             T("已读取原片峰值码值 {0}",curve.peak));
         hint.ForeColor=Ink.Muted;
+        foreach(var side in new[]{left,right})
+            if(side.SelectedIndex>=2&&compareTypes[side.SelectedIndex-2]==3&&ComparisonPeak==769)side.Restore(1);
+        string format=fileFormat.Text;
+        nameFrame.Extension="."+format.ToLowerInvariant();
+        subtitle.Text="HDR PQ    →    SDR "+format;
+        canvas.OutputBits=Bits;
         if(canvas.Empty&&!empty)canvas.ReleaseSky();
         canvas.Empty=empty;
         canvas.Cursor=canvas.view==1&&!empty?Cursors.VSplit:Cursors.Default;
@@ -389,20 +480,23 @@ internal sealed partial class Studio : Form {
         chooseDir.Text=Target==null?T("随首张照片"):Path.GetFileName(Target.TrimEnd('\\'));
         if(chooseDir.Text.Length==0||chooseDir.Text.EndsWith(":"))chooseDir.Text=Target;
         tip.SetToolTip(chooseDir,Target??chooseDir.Text);
-        run.Text=T(exporting?"正在导出":many?"导出全部":"导出 HEIF");
+        run.Text=exporting?T("正在导出"):many?T("导出全部"):T("导出 {0}",format);
         run.AccessibleName=run.Text;
-        bool codec=(engine.dec&1)!=0,available=choice!=null&&codec;
+        bool codec=(engine.dec&1)!=0,available=(!IsHeif||choice!=null)&&codec;
         bool system=curve==Model.Windows?(engine.dec&2)!=0:curve!=Model.Shell||(engine.dec&4)!=0;
         run.Enabled=!working && initialized && available && system && name!=null && (many||single?.rendered==curve);
         status.Text=working?(resume!=null?T("已暂停"):T(operation))+(exporting&&many?"  "+meter.Value+" / "+files.Length:""):
             !codec?T("本机 HEVC 扩展不可用，无法确认授权或调用解码器"):
             !system?Availability.Curve(engine,curve.type,T):
-            !available?(chroma.Reason(chroma.SelectedIndex)??encoder.Reason(encoder.SelectedIndex)??T("编码器不可用")):fallback?T("本机不支持 10 位 4:2:2，已自动选择 GPU 4:2:0"):
-            T("本机 HEVC · {0} · {1} 线程",ProviderName(),choice.lanes);
-        status.ForeColor=working?Ink.Pink:available&&system&&!fallback?Ink.Muted:Ink.Warn;
+            !available?(chroma.Reason(chroma.SelectedIndex)??encoder.Reason(encoder.SelectedIndex)??T("编码器不可用")):message;
+        status.ForeColor=working?Ink.Pink:available&&system?Ink.Muted:Ink.Warn;
         tip.SetToolTip(status,status.Text);
-        notice.Text=message.Length>0?message:T("保留原片元数据，包括可能的 GPS 定位");
-        tip.SetToolTip(notice,notice.Text);
+        bool adjusted=IsHeif&&fallback&&Chroma==420;
+        fields[chroma].Text=T(adjusted?"色度采样 · 自动":"色度采样");
+        string why=adjusted?T("本机不支持 {0} 位 4:2:2，已自动选择 GPU 4:2:0",Bits):null;
+        tip.SetToolTip(fields[chroma],why);
+        tip.SetToolTip(chroma,why);
+        chroma.AccessibleDescription=why;
         canvas.note=canvas.LeftImage!=null?null:working||!codec?status.Text:message;
         Arrange();Invalidate(true);
     }

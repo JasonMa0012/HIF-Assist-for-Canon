@@ -7,7 +7,7 @@ using System.Text;
 // The grid and tile bitstreams are rebuilt. Keep the camera's other items, their
 // identifiers, properties and references. In particular never reserialize a
 // MakerNote: some of its internal offsets are relative to the TIFF header.
-internal sealed class Heif {
+internal sealed partial class Heif {
     internal int width, height, tw, th, orientation=1, chroma, peak;
     internal bool full;
     internal string model="";
@@ -275,8 +275,8 @@ internal sealed class Heif {
         }
         int angle=Entry(dir,0x112,3,1), ptr=Entry(dir,0x8769,4,1), exif=ptr==0?0:U32(ptr);
         if(upright) {
-            // Legacy callers passing an already rotated bitstream. Native exports
-            // preserve the original pixel arrangement and never edit these fields.
+            // Raster exports contain upright pixels. HEIF keeps the original
+            // pixel arrangement and copies these fields unchanged.
             void Replace(int p,int n,int v) {
                 if(p!=0) for(int i=0;i<n;i++) b[start+p+(little?i:n-1-i)]=(byte)(v>>(i*8));
             }
@@ -411,7 +411,7 @@ internal sealed class Heif {
         c.pos=begin; yield return c.Take(c.Left);
     }
 
-    static byte[] Configuration(Cursor[] nal,int tileWidth,int tileHeight,int sampling) {
+    static byte[] Configuration(Cursor[] nal,int tileWidth,int tileHeight,int sampling,int bits) {
         Need(nal.All(c=>c!=null && c.Left<=65535));
         var sps=nal[1].Data();
         var rbsp=new byte[sps.Length];
@@ -448,11 +448,12 @@ internal sealed class Heif {
             w-=(UE()+UE())*(format==3?1:2);
             h-=(UE()+UE())*(format==1?2:1);
         }
-        Need(w==tileWidth && h==tileHeight && UE()==2 && UE()==2);
+        Need(w==tileWidth && h==tileHeight && UE()+8==bits && UE()+8==bits);
+        byte depth=(byte)(0xf8|(bits-8));
         var data=new BufferWriter();
         data.WriteByte(1);
         data.Write(rbsp,1,12);
-        data.D(new byte[]{0xf0,0,0xfc,(byte)(0xfc|format),0xfa,0xfa,0,0,
+        data.D(new byte[]{0xf0,0,0xfc,(byte)(0xfc|format),depth,depth,0,0,
             (byte)(((layers+1)<<3)|(nested<<2)|3),3});
         for(int i=0;i<3;i++) {
             data.WriteByte((byte)(0xa0+i));data.N(2,1);data.N(2,nal[i].Left);data.Slice(nal[i]);
@@ -460,7 +461,7 @@ internal sealed class Heif {
         return data.ToArray();
     }
 
-    static Cursor Picture(Cursor source,int tw,int th,int sampling,ref byte[] config) {
+    static Cursor Picture(Cursor source,int tw,int th,int sampling,int bits,ref byte[] config) {
         var nal=new Cursor[3];
         bool idr=false;
         var result=new BufferWriter();
@@ -481,7 +482,7 @@ internal sealed class Heif {
         }
         Need(idr);
         if(config==null || nal.Any(q=>q!=null)) {
-            byte[] got=Configuration(nal,tw,th,sampling);
+            byte[] got=Configuration(nal,tw,th,sampling,bits);
             Need(config==null || config.SequenceEqual(got));
             config=got;
         }
@@ -527,7 +528,8 @@ internal sealed class Heif {
 
     // Select rawOrientation for application exports. The exact original EXIF
     // block, dimensions, orientation and camera thumbnail references then agree.
-    internal byte[] Write(byte[] encoded,int chroma,bool rawOrientation=false) {
+    internal byte[] Write(byte[] encoded,int chroma,bool rawOrientation=false,int bits=10) {
+        Need(bits==8 || bits==10);
         int w=rawOrientation || orientation<=4 ? width:height;
         int h=rawOrientation || orientation<=4 ? height:width;
         var source=new Cursor(encoded);
@@ -540,7 +542,7 @@ internal sealed class Heif {
         var main=new Item{id=root.id,type="grid",payload=new Cursor(grid.ToArray())};
         if(root.type=="grid") main.info=root.info;
         var color=Prop("colr",new byte[]{110,99,108,120,0,1,0,13,0,1,128});
-        var depth=Prop("pixi",new byte[]{0,0,0,0,3,10,10,10},true);
+        var depth=Prop("pixi",new byte[]{0,0,0,0,3,(byte)bits,(byte)bits,(byte)bits},true);
         main.props.Add(SizeProperty(w,h)); main.props.Add(depth); main.props.Add(color);
         foreach(var p in root.props) {
             switch(p.box.tag) {
@@ -568,7 +570,7 @@ internal sealed class Heif {
         for(int i=0;i<cols*rows;i++) {
             while(items.ContainsKey(next)) next++;
             var tile=new Item{id=next++,type="hvc1"};
-            tile.payload=Picture(source.Take(source.Little()),tileWidth,tileHeight,chroma,ref config);
+            tile.payload=Picture(source.Take(source.Little()),tileWidth,tileHeight,chroma,bits,ref config);
             if(hvcc==null) hvcc=Prop("hvcC",config,true);
             tile.props.Add(hvcc);tile.props.Add(color);tile.props.Add(space);tile.props.Add(depth);
             all.Add(tile);dimg.to.Add(tile.id);
@@ -588,7 +590,11 @@ internal sealed class Heif {
         refs.AddRange(links.Where(link=>link.from!=root.id || link.kind!="dimg"));
         int size=all.Count>65535 || all.Any(i=>i.id>65535)?4:2;
         var output=new BufferWriter();
-        output.Emit("ftyp",b=>{b.Text("heix");b.N(4,0);b.Text("mif1heixmiaf");});
+        // Retained Canon thumbnails can be Main 10 even for an 8-bit grid.
+        // Only claim Main-profile compatibility if all coded items qualify.
+        string brand=bits==8 && chroma==420 && all.Where(i=>i.type=="hvc1").All(i=>
+            i.Boxes.Any(p=>p.tag=="hvcC" && p.Left>=19 && (p.bytes[p.start+1]&31)==1))?"heic":"heix";
+        output.Emit("ftyp",b=>{b.Text(brand);b.N(4,0);b.Text("mif1"+brand+"miaf");});
         foreach(var b in topExtra) output.Original(b);
         long fix=0;
         output.Emit("meta",meta=>{

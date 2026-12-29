@@ -1,6 +1,6 @@
 """Compare a native export to its source without printing private metadata.
 
-python -B tests/metadata.py input.HIF output.heif [--exiftool PATH] [--no-wic] [--native PQ.Native.dll]
+python -B tests/metadata.py input.HIF output.heif [--bits 8|10] [--exiftool PATH] [--no-wic] [--native PQ.Native.dll]
 Requires pillow-heif, PyAV and ExifTool. WIC is checked on Windows by default.
 --native also checks all orientation and sampling combinations using NumPy.
 """
@@ -40,7 +40,7 @@ def boxes(data):
         yield tag, stream.read(size)
 
 
-def inspect(path):
+def inspect(path, bits=None):
     """Independently resolve local iloc extents. Hash every non-primary item."""
     file = path.read_bytes()
     top = list(boxes(file))
@@ -65,6 +65,7 @@ def inspect(path):
         ignored.difference_update((origin, *targets))
     ignored.add(main)
     properties = {}
+    primary = {key: {} for key in (main, *tiles)}
     raw = list(boxes(parts[b"iprp"]))
     table = list(boxes(dict(raw)[b"ipco"]))
     for kind, body in raw:
@@ -79,8 +80,19 @@ def inspect(path):
             for _ in range(num(assoc, 1)):
                 value = num(assoc, size)
                 idx = value & (flag - 1)
+                if idx and key in primary:
+                    tag, body = table[idx - 1]
+                    primary[key][tag] = body
                 if idx and key not in ignored:
                     properties.setdefault(key, []).append((bool(value & flag), table[idx - 1]))
+    if bits is not None:
+        # A preserved HDR thumbnail may still be Main 10. Only inspect
+        # properties associated with the exported grid and its own tiles.
+        for key, props in primary.items():
+            assert props[b"pixi"][4:] == bytes((3, bits, bits, bits)), f"Wrong pixi depth for item {key}"
+            if key != main:
+                depths = tuple(8 + (v & 7) for v in props[b"hvcC"][17:19])
+                assert depths == (bits, bits), f"Wrong hvcC depth for tile {key}"
     entries = parts[b"iinf"]
     descriptors = {}
     for kind, body in boxes(entries[8 if entries[0] else 6:]):
@@ -174,9 +186,9 @@ def verify_packing(path):
     print("8 EXIF orientations x 3 chroma formats including padded edges passed")
 
 
-def verify(source, output, tool, wic):
+def verify(source, output, tool, wic, bits=10):
     _, original = inspect(source)
-    ids, exported = inspect(output)
+    ids, exported = inspect(output, bits)
     assert ids and original == exported, "Ancillary item descriptors, bytes, references, boxes or properties changed"
     a, b = exif_fields(tool, source), exif_fields(tool, output)
     bad = sorted(k for k in a.keys() | b.keys() if a.get(k) != b.get(k))
@@ -184,13 +196,13 @@ def verify(source, output, tool, wic):
 
     before = pillow_heif.open_heif(source, convert_hdr_to_8bit=False, hdr_to_16bit=False)
     after = pillow_heif.open_heif(output, convert_hdr_to_8bit=False, hdr_to_16bit=False)
-    assert before.size == after.size and after.mode == "RGB;10"
+    assert before.size == after.size and after.mode == ("RGB;10" if bits == 10 else "RGB")
     for key in ("exif", "xmp", "metadata", "thumbnails"):
         assert before.info.get(key) == after.info.get(key), "Changed " + key
     profile = after.info["nclx_profile"]
     keys = ("color_primaries", "transfer_characteristics", "matrix_coefficients", "full_range_flag")
     assert tuple(profile[key] for key in keys) == (1, 13, 1, 1)
-    assert len(after.data) >= after.size[0] * after.size[1] * 6
+    assert len(after.data) >= after.size[0] * after.size[1] * (6 if bits == 10 else 3)
     # The inherited Canon thumbnail bitstreams retain their original PQ color
     # signaling. Check only the actual SDR grid against the new HEVC SPS.
     remaining = set(ids)
@@ -202,13 +214,15 @@ def verify(source, output, tool, wic):
             decoder.extradata = packet.stream.codec_context.extradata
             decoder.thread_count = 1
             frame, = decoder.decode(packet) + decoder.decode(None)
-            assert frame.format.name == f"yuv{after.info['chroma']}p10le"
+            # FFmpeg may designate full-range 8-bit YUV as yuvj420p.
+            expected = f"yuv{after.info['chroma']}p" + ("10le" if bits == 10 else "")
+            assert frame.format.name.replace("yuvj", "yuv") == expected
             assert (frame.color_primaries, frame.color_trc, frame.colorspace, frame.color_range) == (1, 13, 1, 2)
             remaining.remove(packet.stream.id)
     assert not remaining, "Missing SDR tiles"
     if wic:
         verify_wic(output, after.size)
-    print(f"{after.size}, {after.info['chroma']}, {len(ids)} SDR tiles, "
+    print(f"{after.size}, {bits}-bit {after.info['chroma']}, {len(ids)} SDR tiles, "
           f"{len(a)} ExifTool entries unchanged, {len(exported[1])} byte-identical non-primary items"
           + (", WIC passed" if wic else ""))
 
@@ -218,6 +232,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("source", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--bits", type=int, choices=(8, 10), default=10)
     parser.add_argument("--exiftool", default=shutil.which("exiftool") or (str(local) if local.is_file() else None))
     parser.add_argument("--native", type=Path)
     parser.add_argument("--no-wic", action="store_true")
@@ -226,4 +241,4 @@ if __name__ == "__main__":
         parser.error("ExifTool is required for these independent checks. Specify --exiftool PATH.")
     if args.native:
         verify_packing(args.native)
-    verify(args.source, args.output, args.exiftool, sys.platform == "win32" and not args.no_wic)
+    verify(args.source, args.output, args.exiftool, sys.platform == "win32" and not args.no_wic, args.bits)

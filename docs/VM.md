@@ -21,7 +21,7 @@ Windows 家庭版可启用[虚拟机平台](https://support.microsoft.com/zh-cn/
 
 每次运行在 `tmp\vm\<唯一编号>\` 生成一个独立目录。可携带到其他虚拟机的文件为 `HIF-Assist-for-Canon-guest.zip`。同目录下的 `HIF-Assist-for-Canon.wsb` 含本机绝对路径，仅应在生成它的电脑上运行。
 
-基础包包含 `HIF Assist for Canon.exe`、`PQ.Native.dll`、`guest.ps1` 以及两个 2048 × 1280 合成 HDR PQ 色卡。默认从 `tests\charts` 读取 `01_PQ.HIF` 和 `03_verify.HIF`，也可通过 `-FixtureDirectory` 指向相同的合成样片。脚本按固定 SHA-256 核验样片，不会打包用户照片。加 `-FullSuite` 还会打包同时编译的测试版 `Integration.exe` 和 27 个合成容器样例。客户机上无需开发工具。
+基础包包含 `HIF Assist for Canon.exe`、`PQ.Native.dll`、`LICENSE`、`guest.ps1` 以及两张 2048 × 1280 合成 HDR PQ 色卡。默认从 `tests\charts` 读取 `01_PQ.HIF` 和 `03_verify.HIF`，也可通过 `-FixtureDirectory` 指向相同的合成样片。脚本按固定 SHA-256 核验样片，不会打包用户照片。加 `-FullSuite` 还会打包同时编译的测试版 `Integration.exe` 和 27 个合成容器样例。客户机上无需开发工具。
 
 ## 两种虚拟机运行方式
 

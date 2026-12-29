@@ -67,10 +67,11 @@ internal static class Model {
 
 internal sealed class OutputSettings {
     public string template="{name}_SDR", folder;
-    public int camera,chroma=422,preset=1,mode,provider,lanes;
+    public string format="heif";
+    public int camera,chroma=422,preset=1,mode,provider,lanes,bits=10,compression;
     public Curve manual;
     public Curve Resolve(Heif source)=>manual??Model.Select(camera,source?.peak??0);
-    public Request Options()=>new Request { chroma=chroma,mode=mode,provider=provider,lanes=lanes,preset=preset,rawOrientation=true };
+    public Request Options()=>new Request { chroma=chroma,mode=mode,provider=provider,lanes=lanes,preset=preset,bits=bits,rawOrientation=true };
     internal static bool Fallback(int flags,int chroma,int mode,int provider) =>
         chroma==422 && mode!=1 && provider==0 && (flags&18)==0 && (flags&8)!=0;
 
@@ -80,7 +81,7 @@ internal sealed class OutputSettings {
         Curve curve=Resolve(source);
         string model=manual!=null&&!String.IsNullOrWhiteSpace(source?.model)?
             Regex.Replace(source.model,@"^Canon\s+","",RegexOptions.IgnoreCase):Model.Cameras[camera];
-        string stem=Regex.Replace(template.Trim(),@"\.heif$","",RegexOptions.IgnoreCase);
+        string stem=Regex.Replace(template.Trim(),@"\.(heif|jpe?g|png)$","",RegexOptions.IgnoreCase);
         if(Parameters.Replace(stem,"").IndexOfAny(new[]{'{','}'})>=0) return null;
         stem=Parameters.Replace(stem,m=>{
             switch(m.Groups[1].Value) {
@@ -93,7 +94,7 @@ internal sealed class OutputSettings {
         }).Trim();
         if(stem.Length==0||stem.Length>230||stem.EndsWith(".")||Reserved.IsMatch(stem)||
            stem.IndexOfAny(Path.GetInvalidFileNameChars())>=0) return null;
-        return stem+".heif";
+        return stem+"."+format;
     }
 
     public string Write(int index,string path,Heif source,byte[] encoded) {
@@ -101,8 +102,9 @@ internal sealed class OutputSettings {
         string name=FileName(index,path,source);
         if(name==null) throw new InvalidDataException("name");
         string stem=Path.GetFileNameWithoutExtension(name);
-        byte[] file=source.Write(encoded,chroma,true);
-        if(file.Length<12||BitConverter.ToUInt32(file,4)!=0x70797466) throw new InvalidDataException("format");
+        byte[] file=format=="heif"?source.Write(encoded,chroma,true,bits):encoded;
+        if(file.Length<12 || (format=="heif"&&BitConverter.ToUInt32(file,4)!=0x70797466))
+            throw new InvalidDataException("format");
         string temp=Path.Combine(dir,".pqs-"+Guid.NewGuid().ToString("N")+".tmp");
         bool created=false;
         try {
@@ -112,7 +114,7 @@ internal sealed class OutputSettings {
             File.SetCreationTimeUtc(temp,File.GetCreationTimeUtc(path));
             File.SetLastWriteTimeUtc(temp,File.GetLastWriteTimeUtc(path));
             for(int n=1;n<=10000;++n) {
-                string target=Path.Combine(dir,n==1?name:stem+"_"+n+".heif");
+                string target=Path.Combine(dir,n==1?name:stem+"_"+n+"."+format);
                 if(Directory.Exists(target)) continue;
                 try {File.Move(temp,target);created=false;return target;}
                 catch(IOException) when(File.Exists(target)) {}
@@ -149,7 +151,8 @@ internal sealed class Photo {
         if(rendered!=curve) Render(engine,curve,settings.lanes,true,false);
         var request=settings.Options();
         request.index=index;
-        byte[] encoded=engine.Encode(request);
+        byte[] encoded=settings.format=="heif" ? engine.Encode(request) :
+            Raster.Encode(engine.output,w,h,source,settings.format,settings.bits,settings.compression);
         engine.token.ThrowIfCancellationRequested();
         return settings.Write(index,path,source,encoded);
     }

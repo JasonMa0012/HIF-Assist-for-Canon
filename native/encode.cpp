@@ -73,7 +73,7 @@ struct Bits {
             skip(refs*(pocBits+1));
         }
     }
-    void fixSps(const BYTE* data, size_t len, int width, int height, int chroma, Bytes& out) {
+    void fixSps(const BYTE* data, size_t len, int width, int height, int chroma, unsigned bits, Bytes& out) {
         require(len<=65535);
         for(size_t i=2;i<len;++i) {
             if(data[i]==3 && !data[i-1] && !data[i-2]) continue;
@@ -96,7 +96,7 @@ struct Bits {
             w-=int(ue()+ue())*(format==3?1:2);
             h-=int(ue()+ue())*(format==1?2:1);
         }
-        require(w==width && h==height && ue()==2 && ue()==2);
+        require(w==width && h==height && ue()+8==bits && ue()+8==bits);
         unsigned pocBits=ue()+4;
         require(pocBits<=16);
         for(unsigned i=get()?0:layers;i<=layers;++i) {ue();ue();ue();}
@@ -141,7 +141,7 @@ struct Encoder {
     ComPtr<IMFTransform> mft;
     ComPtr<IMFMediaEventGenerator> events;
     MFT_OUTPUT_STREAM_INFO stream{};
-    int width, height, chroma, quality;
+    int width, height, chroma, bits, quality;
     std::wstring provider;
     GUID layout{};
     LONGLONG timestamp=0;
@@ -149,7 +149,7 @@ struct Encoder {
     unsigned pending=0;
     HANDLE idle=nullptr;
 
-    Encoder(int w,int h,int c,int q=1) : width(w),height(h),chroma(c),quality(q) {}
+    Encoder(int w,int h,int c,int b,int q=1) : width(w),height(h),chroma(c),bits(b),quality(q) {}
     ~Encoder() {
         if(idle) CloseHandle(idle);
         if(mft) {
@@ -205,11 +205,17 @@ struct Encoder {
         check(output->SetUINT32(MF_MT_MPEG2_PROFILE,profile));
         check(output->SetUINT32(MF_MT_AVG_BITRATE,50000000));
         check(mft->SetOutputType(0,output.Get(),0));
-        for(GUID id : {MFVideoFormat_P010,MFVideoFormat_P210,MFVideoFormat_Y210,MFVideoFormat_Y410}) {
-            if(chroma!=(id==MFVideoFormat_P010?420:id==MFVideoFormat_Y410?444:422)) continue;
-            auto input=format(id);
-            check(input->SetUINT32(MF_MT_DEFAULT_STRIDE,width*(id==MFVideoFormat_P010||id==MFVideoFormat_P210?2:4)));
-            if(SUCCEEDED(mft->SetInputType(0,input.Get(),0))) {layout=id;break;}
+        struct Format {int bits,chroma,stride; GUID id;};
+        const Format formats[]={
+            {10,420,2,MFVideoFormat_P010},{10,422,2,MFVideoFormat_P210},
+            {10,422,4,MFVideoFormat_Y210},{10,444,4,MFVideoFormat_Y410},
+            {8,420,1,MFVideoFormat_NV12},{8,422,2,MFVideoFormat_YUY2},{8,444,4,MFVideoFormat_AYUV}
+        };
+        for(const auto& f : formats) {
+            if(f.chroma!=chroma || f.bits!=bits) continue;
+            auto input=format(f.id);
+            check(input->SetUINT32(MF_MT_DEFAULT_STRIDE,width*f.stride));
+            if(SUCCEEDED(mft->SetInputType(0,input.Get(),0))) {layout=f.id;break;}
         }
         require(layout!=GUID_NULL);
         check(mft->ProcessMessage(MFT_MESSAGE_NOTIFY_BEGIN_STREAMING,0));
@@ -229,14 +235,29 @@ struct Encoder {
     void send(const unsigned short* y) {
         const int n=width*height, count=n/(chroma==420?4:chroma==422?2:1);
         const auto u=y+n,v=u+count;
-        DWORD size=n*(chroma==420?3:4);
+        DWORD size=bits==8 ? (chroma==420?n*3/2:chroma==422?n*2:n*4) : n*(chroma==420?3:4);
         auto frame=sample(size);
         ComPtr<IMFMediaBuffer> buf;
         check(frame->GetBufferByIndex(0,&buf));
         BYTE* ptr;
         check(buf->Lock(&ptr,nullptr,nullptr));
         auto d=reinterpret_cast<unsigned short*>(ptr);
-        if(layout==MFVideoFormat_Y410) {
+        // PQPack works in full-range 10-bit. Round to the destination range
+        // only when submitting a frame to an actual 8-bit transform.
+        auto to8=[](unsigned x) {return BYTE((x*255+511)/1023);};
+        if(layout==MFVideoFormat_NV12) {
+            for(int i=0;i<n;++i) ptr[i]=to8(y[i]);
+            for(int i=0;i<count;++i) {ptr[n+2*i]=to8(u[i]); ptr[n+2*i+1]=to8(v[i]);}
+        } else if(layout==MFVideoFormat_YUY2) {
+            for(int i=0;i<count;++i) {
+                ptr[4*i]=to8(y[2*i]);ptr[4*i+1]=to8(u[i]);
+                ptr[4*i+2]=to8(y[2*i+1]);ptr[4*i+3]=to8(v[i]);
+            }
+        } else if(layout==MFVideoFormat_AYUV) {
+            for(int i=0;i<n;++i) {
+                ptr[4*i]=to8(v[i]);ptr[4*i+1]=to8(u[i]);ptr[4*i+2]=to8(y[i]);ptr[4*i+3]=255;
+            }
+        } else if(layout==MFVideoFormat_Y410) {
             auto p=reinterpret_cast<DWORD*>(ptr);
             for(int i=0;i<n;++i) p[i]=0xc0000000u|(DWORD(v[i])<<20)|(DWORD(y[i])<<10)|u[i];
         } else if(layout==MFVideoFormat_Y210) {
@@ -299,7 +320,7 @@ struct Encoder {
             if(type>=32 && type<=34) {
                 flags|=1u<<(type-32);
                 sets.insert(sets.end(),{0,0,0,1});
-                if(type==33) Bits().fixSps(&data[first],end-first,width,height,chroma,sets);
+                if(type==33) Bits().fixSps(&data[first],end-first,width,height,chroma,bits,sets);
                 else sets.insert(sets.end(),data.begin()+first,data.begin()+end);
             } else if(type<32) {
                 require(type==19 || type==20);
@@ -400,15 +421,17 @@ struct Providers {
 // adjacent tiles, with a GOP of 1 and independent parameter sets for each IDR.
 std::mutex gpuMutex;
 std::unique_ptr<Encoder> video;
-unsigned profileFor(int chroma) {
-    return chroma==420 ? eAVEncH265VProfile_Main_420_10 :
-           chroma==422 ? eAVEncH265VProfile_Main_422_10 : eAVEncH265VProfile_Main_444_10;
+unsigned profileFor(int chroma,int bits) {
+    if(chroma==420) return bits==8 ? eAVEncH265VProfile_Main_420_8 : eAVEncH265VProfile_Main_420_10;
+    if(chroma==444) return bits==8 ? eAVEncH265VProfile_Main_444_8 : eAVEncH265VProfile_Main_444_10;
+    // The SDK has no separate 8-bit 4:2:2 profile. Check the actual SPS.
+    return eAVEncH265VProfile_Main_422_10;
 }
-Bytes encode(const unsigned short* src,int w,int h,int chroma,bool gpu,int quality,const std::wstring& key) {
+Bytes encode(const unsigned short* src,int w,int h,int chroma,int bits,bool gpu,int quality,const std::wstring& key) {
     std::unique_lock<std::mutex> guard(gpuMutex,std::defer_lock);
     if(gpu) {
         guard.lock();
-        if(video && video->width==w && video->height==h && video->chroma==chroma &&
+        if(video && video->width==w && video->height==h && video->chroma==chroma && video->bits==bits &&
            video->quality==quality && (key.empty() || video->provider==key)) {
             try {return video->tile(src);}
             catch(HRESULT) {video.reset();}
@@ -416,7 +439,7 @@ Bytes encode(const unsigned short* src,int w,int h,int chroma,bool gpu,int quali
         video.reset();
     }
     Providers providers;
-    unsigned profile=profileFor(chroma);
+    unsigned profile=profileFor(chroma,bits);
     // Main Intra profiles have the same SDK constants offset by ten.
     for(unsigned i=0;i<providers.count;++i) {
         if(providers.gpu(i)!=gpu) continue;
@@ -424,7 +447,7 @@ Bytes encode(const unsigned short* src,int w,int h,int chroma,bool gpu,int quali
         if(!key.empty() && item.key!=key) continue;
         for(auto p : {profile,profile+10}) {
             try {
-                auto encoder=std::make_unique<Encoder>(w,h,chroma,quality);
+                auto encoder=std::make_unique<Encoder>(w,h,chroma,bits,quality);
                 encoder->provider=item.key;
                 encoder->open(providers.list[i]);
                 encoder->configure(p);
@@ -460,17 +483,19 @@ PQ_API int __cdecl PQEncCaps() {
             if(std::any_of(available.begin(),available.end(),[&](const Provider& p){return p.key==item.key;}))
                 continue;
             std::unique_ptr<Encoder> test;
-            for(int chroma : {444,422,420}) {
-                int bit=(gpu?8:1)*(chroma==420?1:chroma==422?2:4);
-                unsigned profile=profileFor(chroma);
+            // Pack one capability mask per byte, 10-bit first then 8-bit.
+            for(int bits : {10,8}) for(int chroma : {444,422,420}) {
+                int bit=((gpu?8:1)*(chroma==420?1:chroma==422?2:4))<<(bits==8?8:0);
+                unsigned profile=profileFor(chroma,bits);
                 for(auto p : {profile,profile+10}) {
                     if(!test) {
                         try {
-                            test=std::make_unique<Encoder>(512,512,chroma);
+                            test=std::make_unique<Encoder>(512,512,chroma,bits);
                             test->open(providers.list[i]);
                         } catch(HRESULT) {test.reset();break;}
                     }
                     test->chroma=chroma;
+                    test->bits=bits;
                     try {test->configure(p);}
                     catch(HRESULT) {
                         ComPtr<IMFMediaType> current;
@@ -508,11 +533,11 @@ PQ_API int __cdecl PQProvider(int index,wchar_t* name,int chars) {
     return item.flags;
 }
 
-PQ_API int __cdecl PQEncodeEx(const unsigned short* src,int w,int h,int chroma,int mode,
-                              unsigned char* out,int capacity,int quality,int provider) {
+PQ_API int __cdecl PQEncodeTile(const unsigned short* src,int w,int h,int chroma,int mode,
+                               unsigned char* out,int capacity,int quality,int provider,int bits) {
     if(!src || !out || w<64 || h<64 || w>4096 || h>4096 || w%2 || h%2 ||
        (chroma!=420 && chroma!=422 && chroma!=444) || mode<0 || mode>2 || capacity<=0 ||
-       quality<0 || quality>2 || provider<0) return -1;
+       quality<0 || quality>2 || provider<0 || (bits!=8 && bits!=10)) return -1;
     try {
         std::wstring key;
         if(provider) {
@@ -520,15 +545,16 @@ PQ_API int __cdecl PQEncodeEx(const unsigned short* src,int w,int h,int chroma,i
             if(size_t(provider)>available.size()) return -3;
             const auto& item=available[provider-1];
             int bit=chroma==420?1:chroma==422?2:4;
-            int selected=item.flags&7?1:2;
-            if((mode && mode!=selected) || !(item.flags&(selected==2?bit<<3:bit))) return -3;
+            int flags=item.flags>>(bits==8?8:0);
+            int selected=flags&7?1:2;
+            if((mode && mode!=selected) || !(flags&(selected==2?bit<<3:bit))) return -3;
             mode=selected;
             key=item.key;
         }
         for(bool gpu : {true,false}) {
             if(mode && mode!=(gpu?2:1)) continue;
             try {
-                auto result=encode(src,w,h,chroma,gpu,quality,key);
+                auto result=encode(src,w,h,chroma,bits,gpu,quality,key);
                 if(result.size()>size_t(capacity)) return -2;
                 memcpy(out,result.data(),result.size());
                 return int(result.size());
@@ -536,6 +562,11 @@ PQ_API int __cdecl PQEncodeEx(const unsigned short* src,int w,int h,int chroma,i
         }
     } catch(...) {return -4;}
     return -3;
+}
+
+PQ_API int __cdecl PQEncodeEx(const unsigned short* src,int w,int h,int chroma,int mode,
+                             unsigned char* out,int capacity,int quality,int provider) {
+    return PQEncodeTile(src,w,h,chroma,mode,out,capacity,quality,provider,10);
 }
 
 PQ_API int __cdecl PQEncode(const unsigned short* src,int w,int h,int chroma,int mode,

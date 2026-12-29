@@ -69,6 +69,7 @@ internal class Surface : Panel {
 
 internal sealed class EntryFrame : Surface {
     internal readonly TextBox Edit=new TextBox { BorderStyle=BorderStyle.None };
+    internal string Extension=".heif";
     internal EntryFrame() {
         Controls.Add(Edit);
         Edit.GotFocus+=(s,e)=>Invalidate();
@@ -85,13 +86,14 @@ internal sealed class EntryFrame : Surface {
         var g=e.Graphics;
         g.Clear(Parent.BackColor);
         Ink.FieldBox(g,ClientRectangle,Edit.Focused,false,U);
-        Ink.Label(g,".heif",Font,new Rectangle(Width-U(48),0,U(37),Height),Ink.Muted,TextFormatFlags.Right);
+        Ink.Label(g,Extension,Font,new Rectangle(Width-U(48),0,U(37),Height),Ink.Muted,TextFormatFlags.Right);
     }
 }
 
 internal class ActionButton : Button {
     public bool Primary,Selected,IconOnly;
     internal Glyph Symbol;
+    internal ChoiceMenu Popup;
     protected bool Hot;
     internal int Unit(int size)=>(int)Math.Round(size*Math.Max(1,Font.Size/14f));
     public ActionButton() {
@@ -189,16 +191,64 @@ internal sealed class Canvas : Surface {
     Rectangle frame;
     public string note;
     public bool Empty=true,Hover;
+    int bits=10;
+    internal int OutputBits {
+        get=>bits;
+        set{if(bits!=value){bits=value;ReleaseSky();Invalidate();}}
+    }
+    bool dragging;
+    int offset;
+    int U(int n)=>(int)Math.Round(Font.Size*n/14f);
+    bool Comparing=>view==1&&!Empty&&note==null&&LeftImage!=null&&RightImage!=null&&frame.Width>0;
+    int DividerX=>frame.X+(int)Math.Round(divider*frame.Width);
+    int RadiusPx=>U(16);
+    Point Grip=>new Point(Math.Max(U(19),Math.Min(Width-U(19),DividerX)),Height/2);
     public Canvas() {
+        SetStyle(ControlStyles.Selectable,true);
         TabStop=true;
-        MouseDown+=(s,e)=>{if(view==1 && frame.Contains(e.Location)){Capture=true;Split(e.X);}};
-        MouseMove+=(s,e)=>{if(Capture&&view==1)Split(e.X);};
-        MouseUp+=(s,e)=>Capture=false;
-        KeyDown+=(s,e)=>{if(view==1 && (e.KeyCode==Keys.Left||e.KeyCode==Keys.Right))
-            Split(frame.Left+(int)(divider*frame.Width)+(e.KeyCode==Keys.Left?-12:12));};
+        MouseDown+=(s,e)=>{
+            if(e.Button!=MouseButtons.Left||!Comparing)return;
+            int dx=e.X-Grip.X,dy=e.Y-Grip.Y;
+            bool onGrip=dx*dx+dy*dy<=RadiusPx*RadiusPx;
+            if(!onGrip&&!frame.Contains(e.Location))return;
+            Focus();Capture=true;dragging=true;
+            offset=onGrip?e.X-DividerX:0;
+            Split(e.X-offset);
+        };
+        MouseMove+=(s,e)=>{if(dragging&&Comparing)Split(e.X-offset);};
+        MouseUp+=(s,e)=>{if(e.Button==MouseButtons.Left)Capture=false;};
+        MouseCaptureChanged+=(s,e)=>{if(!Capture&&dragging){dragging=false;Invalidate();}};
+        KeyDown+=(s,e)=>{
+            if(!Comparing||(e.KeyCode!=Keys.Left&&e.KeyCode!=Keys.Right))return;
+            Split(DividerX+(e.KeyCode==Keys.Left?-U(10):U(10)));
+            e.Handled=true;
+        };
+    }
+    protected override bool IsInputKey(Keys key) {
+        if(Comparing&&(key==Keys.Left||key==Keys.Right))return true;
+        return base.IsInputKey(key);
     }
     void Split(int x) {
         divider=Math.Max(0,Math.Min(1,(x-frame.Left)/(float)Math.Max(frame.Width,1))); Invalidate();
+    }
+    void DrawDivider(Graphics g) {
+        int x=DividerX,r=RadiusPx;
+        Point center=Grip;
+        var circle=new Rectangle(center.X-r,center.Y-r,2*r,2*r);
+        // Keep a contrasting edge on both the highlight and shadow ends of a photo.
+        float scale=Math.Max(1,Font.Size/14f);
+        g.SmoothingMode=SmoothingMode.AntiAlias;
+        using(var edge=new Pen(Color.FromArgb(85,0,0,0),3*scale))
+        using(var line=new Pen(Color.White,1.5f*scale)) {
+            g.DrawLine(edge,x,frame.Top,x,frame.Bottom);
+            g.DrawLine(line,x,frame.Top,x,frame.Bottom);
+            var shadow=Rectangle.Inflate(circle,U(1),U(1));
+            shadow.Offset(0,U(1));
+            using(var shade=new SolidBrush(Color.FromArgb(70,0,0,0)))g.FillEllipse(shade,shadow);
+            using(var fill=new SolidBrush(dragging?Ink.Pink:Color.FromArgb(37,36,44)))g.FillEllipse(fill,circle);
+            g.DrawEllipse(line,circle);
+        }
+        Glyphs.Draw(g,Glyph.Drag,Rectangle.Inflate(circle,-U(5),-U(5)),dragging?Ink.Contrast:Color.White);
     }
     protected override void OnPaint(PaintEventArgs e) {
         if(Width<2||Height<2) return;
@@ -216,15 +266,10 @@ internal sealed class Canvas : Surface {
             g.PixelOffsetMode=PixelOffsetMode.Half;
             g.DrawImage(view==0?a:b,frame);
             if(view==1) {
-                int x=frame.X+(int)(divider*w);
                 var saved=g.Save();
-                g.SetClip(new Rectangle(frame.X,frame.Y,x-frame.X,h));
+                g.SetClip(new Rectangle(frame.X,frame.Y,DividerX-frame.X,h));
                 g.DrawImage(a,frame);g.Restore(saved);
-                using(var p=new Pen(Color.White,2))g.DrawLine(p,x,frame.Y,x,frame.Bottom);
-                g.SmoothingMode=SmoothingMode.AntiAlias;
-                int r=Math.Max(12,Font.Height*3/4);
-                g.FillEllipse(Brushes.White,x-r,Height/2-r,r*2,r*2);
-                Ink.Label(g,"↔",Font,new Rectangle(x-r,Height/2-r,r*2,r*2),Color.Black,TextFormatFlags.HorizontalCenter);
+                DrawDivider(g);
             }
         }
         if(Hover) using(var p=new Pen(Ink.Pink,6))g.DrawRectangle(p,2,2,Width-5,Height-5);
@@ -284,7 +329,6 @@ internal sealed class Canvas : Surface {
             polygon[w]=new Point(w,h);polygon[w+1]=new Point(0,h);
             using(var b=new SolidBrush(ColorTranslator.FromHtml(colors[k])))g.FillPolygon(b,polygon);
         }
-        int U(int n)=>(int)Math.Round(Font.Size*n/14f);
         int center=Math.Max(0,h/2-U(110));
         // Stack of prints above the drop target.
         int size=U(47);
@@ -299,7 +343,7 @@ internal sealed class Canvas : Surface {
         Glyphs.Draw(g,Glyph.Photo,iconRect,Ink.Pink);
         var caption=new Rectangle(U(20),h-U(46),w-U(40),U(32));
         Ink.Label(g,"BT.2020  /  PQ",Font,caption,Color.White);
-        Ink.Label(g,"10 BIT  /  sRGB",Font,caption,Color.White,TextFormatFlags.Right);
+        Ink.Label(g,OutputBits+" BIT  /  sRGB",Font,caption,Color.White,TextFormatFlags.Right);
         g.SmoothingMode=SmoothingMode.AntiAlias;
         using(var mask=Ink.Round(ClientRectangle,U(13)))
         using(var brush=new SolidBrush(Ink.Base)) {
@@ -313,6 +357,37 @@ internal sealed class Graph : Surface {
     public int[] values;
     public bool histogram;
     public string title,unit;
+    // Both axes describe the internal PQ and SDR 10-bit code values,
+    // before the file encoder converts the result to its output precision.
+    static readonly int[] codes={0,256,512,768,1023};
+    void DrawCurve(Graphics g,int pad) {
+        using(var font=new Font(Font.FontFamily,Font.Size*.88f,FontStyle.Regular,GraphicsUnit.Pixel))
+        using(var grid=new Pen(Ink.Edge,Math.Max(1,Font.Size/16f))) {
+            int label=Ink.Width("1023",font)+2;
+            int x0=pad+label+pad/2,x1=Width-pad-label/2;
+            int y0=Height-pad-font.Height-pad/3,y1=pad+Font.Height+font.Height/2+2;
+            if(x1<=x0||y0<=y1)return;
+            float X(float code)=>x0+code*(x1-x0)/1023f;
+            float Y(float code)=>y0-code*(y0-y1)/1023f;
+            int every=y0-y1>=4*(font.Height+1)?1:y0-y1>=2*(font.Height+1)?2:4;
+            for(int i=0;i<codes.Length;i++) {
+                int x=(int)Math.Round(X(codes[i])),y=(int)Math.Round(Y(codes[i]));
+                g.DrawLine(grid,x,y0,x,y1);g.DrawLine(grid,x0,y,x1,y);
+                string code=codes[i].ToString();
+                Ink.Label(g,code,font,new Rectangle(x-label/2,y0+pad/3,label,font.Height),
+                          Ink.Muted,TextFormatFlags.HorizontalCenter);
+                if(i%every==0)
+                    Ink.Label(g,code,font,new Rectangle(pad,y-font.Height/2,label,font.Height),
+                              Ink.Muted,TextFormatFlags.Right);
+            }
+            grid.DashStyle=DashStyle.Dash;g.DrawLine(grid,x0,y0,x1,y1);
+            if(values==null||values.Length<2)return;
+            g.SmoothingMode=SmoothingMode.AntiAlias;
+            var pts=new PointF[values.Length];
+            for(int i=0;i<pts.Length;i++)pts[i]=new PointF(X(i*1023f/(pts.Length-1)),Y(values[i]));
+            using(var pen=new Pen(Ink.Pink,Math.Max(1.6f,Font.Size*.12f)))g.DrawLines(pen,pts);
+        }
+    }
     protected override void OnPaint(PaintEventArgs e) {
         var g=e.Graphics;g.Clear(Ink.Panel);
         Ink.FillRound(g,ClientRectangle,Font.Height/2,Ink.Well);
@@ -321,21 +396,15 @@ internal sealed class Graph : Surface {
         if(width<2||h<5)return;
         Ink.Label(g,title,Font,new Rectangle(pad,pad,width*2/3,Font.Height+1),Ink.Text);
         Ink.Label(g,unit,Font,new Rectangle(pad,pad,width,Font.Height+1),Ink.Muted,TextFormatFlags.Right);
+        if(!histogram){DrawCurve(g,pad);return;}
         using(var pen=new Pen(Ink.Edge)) {
             for(int i=0;i<=4;++i) {
                 int x=pad+width*i/4,y=top+h*i/4;
                 g.DrawLine(pen,x,top,x,top+h);g.DrawLine(pen,pad,y,pad+width,y);
             }
-            if(!histogram){pen.DashStyle=DashStyle.Dash;g.DrawLine(pen,pad,top+h,pad+width,top);}
         }
         if(values==null)return;
         g.SmoothingMode=SmoothingMode.AntiAlias;
-        if(!histogram) {
-            var pts=Enumerable.Range(0,values.Length).Select(i=>new PointF(pad+(float)i*width/(values.Length-1),
-                top+h-values[i]*h/1023f)).ToArray();
-            using(var pen=new Pen(Ink.Pink,Math.Max(1.6f,Font.Size*.12f)))g.DrawLines(pen,pts);
-            return;
-        }
         int max=Math.Max(1,values.OrderByDescending(i=>i).ElementAt(6));
         Color[] colors={Color.FromArgb(240,66,87),Color.FromArgb(27,197,118),Color.FromArgb(75,132,255)};
         for(int c=0;c<3;c++) {

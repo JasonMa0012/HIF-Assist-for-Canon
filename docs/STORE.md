@@ -30,7 +30,7 @@ $identity = @{
 .\build\store.ps1 @identity
 ```
 
-脚本从 [AppxManifest.xml](../store/AppxManifest.xml) 生成独立清单，只打入主程序、`PQ.Native.dll`、清单和三个图标。它会调用 MakeAppx 打包和解包，核对每个文件的 SHA-256 及文件清单。不会登录、安装、信任证书或上传。通过检查表示结构有效，仍需实际安装和商店认证。生成的 `dist\HIF-Assist-for-Canon-1.0.0.0-x64.msix` 可作为单个 x64 包在 [Packages 页上传](https://learn.microsoft.com/en-us/windows/apps/publish/publish-your-app/msix/upload-app-packages)。
+脚本从 [AppxManifest.xml](../store/AppxManifest.xml) 生成独立清单，打入主程序、`PQ.Native.dll`、`LICENSE`、清单和三个图标。MSIX 单独维护四段包版本，GitHub 便携版使用应用自身的版本号。脚本调用 MakeAppx 打包和解包，核对每个文件的 SHA-256 及文件清单。不会登录、安装、信任证书或上传。通过检查表示结构有效，仍需实际安装和商店认证。生成的 `dist\HIF-Assist-for-Canon-1.0.0.0-x64.msix` 可作为单个 x64 包在 [Packages 页上传](https://learn.microsoft.com/en-us/windows/apps/publish/publish-your-app/msix/upload-app-packages)。
 
 ## 上架前验收
 

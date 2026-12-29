@@ -27,10 +27,10 @@ internal sealed partial class Studio : Form {
     readonly Dictionary<Control,Label> fields=new Dictionary<Control,Label>();
     readonly List<Font> fonts=new List<Font>();
     readonly string prefs=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),AppName,"native-preferences.txt");
-    Picker lang,theme,camera,type,peak,chroma,encoder,preset,parallel,destination,left,right;
-    ActionButton guide,reset,auto,manual,choose,folder,insert,run,clear,other,more,
+    Picker lang,theme,camera,type,peak,fileFormat,depth,chroma,encoder,preset,parallel,destination,left,right;
+    ActionButton guide,codecGuide,reset,auto,manual,choose,folder,insert,run,clear,other,more,
                  before,after,compare,expand,pause,stop,chooseDir;
-    Label brand,subtitle,hero,intro,heading,hint,outputHeader,example,status,notice,title,resolution,display;
+    Label brand,subtitle,hero,intro,heading,hint,outputHeader,example,status,title,resolution;
     PictureBox logo;
     float scale=1;
     int locale;
@@ -66,14 +66,15 @@ internal sealed partial class Studio : Form {
     }
     void Choices(Picker box,IEnumerable<string> names,int selection)=>box.SetItems(names.ToArray(),selection);
     void AvailabilityRules() {
-        encoder.Reason=i=>Availability.Encoder(engine,Chroma,i,T);
-        chroma.Reason=i=>Availability.Chroma(engine,formats[i],encoder.SelectedIndex,T);
+        depth.Reason=DepthReason;
+        encoder.Reason=i=>Availability.Encoder(engine,Chroma,i,T,Bits);
+        chroma.Reason=i=>Availability.Chroma(engine,formats[i],encoder.SelectedIndex,T,Bits);
         type.Reason=i=>Availability.Curve(engine,types[i],T);
-        left.Reason=right.Reason=i=>Availability.Curve(engine,
-            i==0?9:i==1?CurrentCurve().type:compareCurves[i-2].type,T);
+        left.Reason=right.Reason=ComparisonReason;
         encoder.RowIcon=i=>i==0?Glyph.Sliders:i==1?Glyph.Cpu:i==2?Glyph.Gpu:
-            (engine.providers[i-3].flags&56)!=0?Glyph.Gpu:Glyph.Cpu;
+            ((engine.providers[i-3].flags|engine.providers[i-3].flags8)&56)!=0?Glyph.Gpu:Glyph.Cpu;
         theme.Symbol=Glyph.Theme;lang.Symbol=Glyph.Language;
+        theme.RowIcon=i=>i==1?Glyph.Sun:i==2?Glyph.Moon:Glyph.Screen;
     }
     void Setup() {
         AutoScaleMode=AutoScaleMode.None;
@@ -83,22 +84,22 @@ internal sealed partial class Studio : Form {
         Add(this,top);Add(this,stage);Add(this,settings);Add(settings,options);
         options.AutoScroll=true;
         logo=Add(top,new PictureBox{Image=Icon.ToBitmap(),SizeMode=PictureBoxSizeMode.Zoom});
-        brand=TextLine(top,AppName);subtitle=TextLine(top,"HDR PQ    →    SDR HEIF");
+        brand=TextLine(top,AppName);subtitle=TextLine(top);
         lang=Pick(top,null,false); theme=Pick(top,null,false); guide=Btn(top,"使用说明",Glyph.Help,false,false);
         heading=TextLine(settings,"转换设置");reset=Btn(settings,"重置",Glyph.Reset);
         auto=Btn(options,"按机型",Glyph.Camera);manual=Btn(options,"手动",Glyph.Sliders);
         camera=Pick(options,"佳能机型");type=Pick(options,"色彩转换");peak=Pick(options,"峰值码值");
         hint=TextLine(options); Add(options,curvePlot);
         outputHeader=TextLine(options,"输出设置");
-        display=TextLine(options,"HEIF   ·   10 bit   ·   SDR");
-        display.TextAlign=ContentAlignment.MiddleRight;
+        codecGuide=Btn(options,"编码器安装指南",Glyph.Help,false,false);
+        fileFormat=Pick(options,"文件格式");depth=Pick(options,"位深");
         chroma=Pick(options,"色度采样");encoder=Pick(options,"编码器");
         preset=Pick(options,"编码质量");parallel=Pick(options,"并行度");
         destination=Pick(options,"输出位置");chooseDir=Btn(options,null,Glyph.Folder);
         fields[template]=TextLine(options,"文件名模板");
         Add(options,nameFrame,null,true);insert=Btn(options,"＋",Glyph.Plus);insert.IconOnly=true;
         example=TextLine(options);status=TextLine(settings,null,true);
-        run=Btn(settings,"导出 HEIF",Glyph.Export,true,false);notice=TextLine(settings,null,true);
+        run=Btn(settings,null,Glyph.Export,true,false);
         Add(stage,canvas);
         hero=TextLine(canvas,"拖入 HDR PQ 照片",true);intro=TextLine(canvas,"单张预览，批量照片点击导出后开始",true);
         choose=Btn(canvas,"选择照片",Glyph.Photo,true);folder=Btn(canvas,"选择文件夹",Glyph.Folder);
@@ -109,6 +110,8 @@ internal sealed partial class Studio : Form {
         Add(stage,histL);Add(stage,histR);Add(stage,queue);Add(stage,meter);
         pause=Btn(stage,"暂停",Glyph.Pause,false,false);stop=Btn(stage,"取消",Glyph.Stop,false,false);
         AvailabilityRules();
+        Choices(fileFormat,new[]{"HEIF","JPG","PNG"},0);
+        Choices(depth,depths.Select(n=>n+" bit"),1);
         Choices(camera,Model.Cameras,0);
         Choices(chroma,new[]{"4:2:2","4:4:4","4:2:0"},0);
         Choices(lang,Model.Languages,0);Choices(theme,new[]{"System","Light","Dark"},0);
@@ -149,7 +152,7 @@ internal sealed partial class Studio : Form {
         hero.Font=Face(30,true);brand.Font=Face(20,true);intro.Font=Face(15);
         foreach(Control c in new Control[]{heading,outputHeader,run,title,choose}) c.Font=bold;
         foreach(Control c in fields.Values) c.Font=small;
-        foreach(Control c in new Control[]{display,example,notice,status,hint,subtitle,resolution,curvePlot,histL,histR})
+        foreach(Control c in new Control[]{codecGuide,example,status,hint,subtitle,resolution,curvePlot,histL,histR})
             c.Font=small;
         stage.Radius=settings.Radius=U(13);
         canvas.ReleaseSky();
@@ -181,12 +184,13 @@ internal sealed partial class Studio : Form {
         Choices(lang,new[]{T("跟随系统")}.Concat(Model.Languages.Skip(1)),lang.SelectedIndex);
         Choices(theme,new[]{T("跟随系统"),T("浅色"),T("深色")},theme.SelectedIndex);
         lang.AccessibleName=T("语言"); theme.AccessibleName=T("外观");
-        Choices(preset,new[]{T("紧凑"),T("标准"),T("高质量")},preset.SelectedIndex<0?1:preset.SelectedIndex);
+        FormatChoices();
         Choices(destination,new[]{T("源文件夹"),T("指定文件夹")},destination.SelectedIndex);
         Choices(type,new[]{"Type 3","Type 1","Type 2","Windows · Direct2D",T("Windows · 资源管理器")},type.SelectedIndex);
         SetPeaks(peak.SelectedItem==null?721:int.Parse(peak.Text));
         DeviceNames();
-        var list=new[]{T("原始 PQ"),T("当前输出")}.Concat(compareCurves.Select(CurveName)).ToArray();
+        var list=new[]{T("原始 PQ"),T("当前输出")}.Concat(
+            compareTypes.Select(id=>id>0?"Type "+id:CurveName(id==0?Model.Windows:Model.Shell))).ToArray();
         Choices(left,list,left.SelectedIndex);Choices(right,list,right.SelectedIndex<0?1:right.SelectedIndex);
         left.AccessibleName=T("左侧");right.AccessibleName=T("右侧");
         queue.Columns[0].Text=T("文件名");queue.Columns[1].Text=T("曲线");queue.Columns[2].Text=T("状态");
@@ -194,7 +198,8 @@ internal sealed partial class Studio : Form {
         tip.SetToolTip(clear,clear.AccessibleName=T("清空"));
         tip.SetToolTip(insert,insert.AccessibleName=T("插入参数"));
         foreach(var c in new[]{other,more,reset,guide,expand,before,after,compare})tip.SetToolTip(c,c.Text);
-        tip.SetToolTip(parallel,T("自动并行度显示两个数，依次为解码与颜色转换的线程上限、编码的线程上限。"));
+        tip.SetToolTip(codecGuide,T("微软官方指南 · 安装 HEIF 和 HEVC 扩展后重新启动应用"));
+        tip.SetToolTip(curvePlot,T("中性灰阶输入和输出的 10 位码值"));
         binding=false;
         if(!working)RefreshList();
         UpdateState();
@@ -210,12 +215,12 @@ internal sealed partial class Studio : Form {
         BackColor=Ink.Base;ForeColor=Ink.Text;top.BackColor=Ink.Base;
         stage.BackColor=settings.BackColor=options.BackColor=queue.BackColor=Ink.Panel;
         queue.ForeColor=Ink.Text;
-        foreach(var b in new[]{lang,theme,camera,type,peak,chroma,encoder,preset,parallel,destination,left,right}) {
+        foreach(var b in new[]{lang,theme,camera,type,peak,fileFormat,depth,chroma,encoder,preset,parallel,destination,left,right}) {
             b.ForeColor=Ink.Text;
         }
         template.BackColor=Ink.Field;template.ForeColor=Ink.Text;
         foreach(var l in fields.Values)l.ForeColor=Ink.Muted;
-        foreach(var l in new[]{intro,subtitle,resolution,notice,display})l.ForeColor=Ink.Muted;
+        foreach(var l in new[]{intro,subtitle,resolution,status})l.ForeColor=Ink.Muted;
         if(!working)RefreshList();
         UpdateState(); Invalidate(true);
     }
@@ -241,11 +246,16 @@ internal sealed partial class Studio : Form {
         Place(stage,full?0:gap,full?0:63,sw,sh);
         Place(settings,w-gap-side,63,side,sh,!full);
         Place(heading,17,0,side-144,48);Place(reset,side-121,8,105,32);
-        Place(options,0,48,side,sh-170);
+        bool showStatus=status.Text.Length>0;
+        int viewport=sh-48-66-(showStatus?34:0);
+        Place(options,0,48,side,viewport);
         bool plot=!batch && CurrentCurve()!=Model.Shell;
-        int graph=Math.Max(70,Math.Min(165,sh-612));
+        int rowHeight=sh<735?57:62;
+        int infoHeight=isManual?8:sh<735?26:30;
+        int fixedHeight=41+56+infoHeight+36+(IsHeif?4:3)*rowHeight+80;
+        int graph=Math.Max(92,Math.Min(165,viewport-fixedHeight-8));
         int y=0,pad=16,all=side-2*pad;
-        if((plot?graph+438:429)>sh-170)all-=Logical(SystemInformation.VerticalScrollBarWidth)+2;
+        if(fixedHeight+(plot?graph+8:0)>viewport)all-=Logical(SystemInformation.VerticalScrollBarWidth)+2;
         int half=(all-10)/2;
         var scroll=options.AutoScrollPosition;
         void Set(Control c,int x,int yy,int width,int height,bool show=true) {
@@ -261,20 +271,22 @@ internal sealed partial class Studio : Form {
         bool hasPeak=type.SelectedIndex<3;
         Field(type,0,hasPeak?all-105:all,isManual);Field(peak,all-96,96,isManual&&hasPeak);
         y+=56;
-        Set(hint,0,y,all,36);y+=36;
-        Set(curvePlot,0,y,all,graph,plot);if(plot)y+=graph+9;
-        Set(outputHeader,0,y,all-137,26);Set(display,all-137,y,137,26);y+=30;
-        int formatWidth=Math.Min(104,all/3);
-        Field(chroma,0,formatWidth);Field(encoder,formatWidth+10,all-formatWidth-10);y+=62;
-        Field(preset,0,half);Field(parallel,half+10,all-half-10);y+=62;
+        Set(hint,0,y,all,infoHeight,!isManual);y+=infoHeight;
+        Set(curvePlot,0,y,all,graph,plot);if(plot)y+=graph+8;
+        int helpWidth=Math.Min(all/2+20,Logical(Ink.Width(codecGuide.Text,small))+42);
+        Set(outputHeader,0,y,all-helpWidth-4,30);Set(codecGuide,all-helpWidth,y,helpWidth,29);y+=36;
+        Field(fileFormat,0,half);Field(depth,half+10,all-half-10);y+=rowHeight;
+        int formatWidth=Math.Min(116,all*36/100);
+        Field(chroma,0,formatWidth,IsHeif);Field(encoder,formatWidth+10,all-formatWidth-10,IsHeif);
+        if(IsHeif)y+=rowHeight;
+        Field(preset,0,half);Field(parallel,half+10,all-half-10);y+=rowHeight;
         bool dest=destination.SelectedIndex==1;
-        Field(destination,0,dest?half:all);Set(chooseDir,half+10,y+21,all-half-10,34,dest);y+=62;
+        Field(destination,0,dest?half:all);Set(chooseDir,half+10,y+21,all-half-10,34,dest);y+=rowHeight;
         Set(fields[template],0,y,all,20);
         Set(nameFrame,0,y+21,all-42,34);Set(insert,all-34,y+21,34,34);y+=56;
         Set(example,0,y,all,24);options.AutoScrollMinSize=new Size(0,U(y+24));options.ResumeLayout();
-        Place(status,14,sh-122,side-28,39);
-        Place(run,15,sh-82,side-30,45);
-        Place(notice,12,sh-36,side-24,33);
+        Place(status,14,sh-100,side-28,34,showStatus);
+        Place(run,15,sh-59,side-30,45);
         int center=Math.Max(0,sh/2-110);
         Place(hero,10,center+6,sw-20,54,empty);
         Place(intro,16,center+61,sw-32,38,empty);

@@ -13,7 +13,7 @@ $ErrorActionPreference='Stop'
 Set-StrictMode -Version 3
 $root=Split-Path -Parent $PSScriptRoot
 $id=[Guid]::NewGuid().ToString('N')
-$binaries=@('HIF Assist for Canon.exe','PQ.Native.dll')
+$binaries=@('HIF Assist for Canon.exe','PQ.Native.dll','LICENSE')
 # Only these two synthetic 2048 x 1280 PQ charts can be staged. Never search for user photos.
 $charts=[ordered]@{
     '01_PQ.HIF'='21DCAD39F0D607B9F24027A1AFAB5955245272F0084E7849EF6329BD3ACE2224'

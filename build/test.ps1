@@ -33,19 +33,12 @@ try {
         $ExifTool=if(Test-Path $localTool){$localTool}else{(Get-Command exiftool.exe).Source}
     }
     if (!$SkipBuild) { & "$PSScriptRoot\windows.ps1" -Test }
+    Invoke-Checked '.\tmp\native\PickerCheck.exe' @()
     Invoke-Checked 'node' @('tests/canon_test.cjs')
     Invoke-Checked 'node' @('tests/options_test.cjs')
     Invoke-Checked 'node' @('tests/reader_test.cjs','--fixtures',"$test\fixtures")
     Invoke-Checked $Python @('-B','tests/engine_verify.py')
     $charts=@('tests\charts\01_PQ.HIF','tests\charts\03_verify.HIF')
-    $report="$test\integration.json"
-    & '.\tmp\native\Integration.exe' --integration $report @charts "$test\fixtures"
-    $code=$LASTEXITCODE
-    $app=Read-Report $report
-    if ($code -ne 0) {throw "Integration tests exited with $code"}
-    $verify=@('-B','tests/metadata.py','--exiftool',$ExifTool)
-    Invoke-Checked $Python ($verify+@($charts[0],$app.outputs[0],'--native','dist\HIF Assist for Canon\PQ.Native.dll'))
-    Invoke-Checked $Python ($verify+@($charts[1],$app.outputs[1]))
     $tagged="$test\tagged.HIF"
     $previousLocale=$env:LC_ALL
     try {
@@ -56,6 +49,27 @@ try {
     } finally { $env:LC_ALL=$previousLocale }
     $sources=@($tagged)+$additional
     if ($sources.Count -eq 1) { $sources+=$charts[1] }
+    $report="$test\integration.json"
+    & '.\tmp\native\Integration.exe' --integration $report @charts "$test\fixtures" @sources
+    $code=$LASTEXITCODE
+    $app=Read-Report $report
+    if ($code -ne 0) {throw "Integration tests exited with $code"}
+    $verify=@('-B','tests/metadata.py','--exiftool',$ExifTool)
+    Invoke-Checked $Python ($verify+@($charts[0],$app.outputs[0],'--native','dist\HIF Assist for Canon\PQ.Native.dll'))
+    Invoke-Checked $Python ($verify+@($charts[1],$app.outputs[1]))
+    $formats=Join-Path $app.folder 'formats'
+    if ($app.encoder8) {
+        Invoke-Checked $Python ($verify+@($charts[0],"$formats\heif8.heif",'--bits','8'))
+    }
+    foreach ($sample in 'jpg8.jpg','png8.png','png16.png') {
+        $depth=if ($sample -eq 'png16.png') {'16'} else {'8'}
+        Invoke-Checked $Python @('-B','tests/raster.py',$charts[0],"$formats\$sample",$depth,'--exiftool',$ExifTool)
+    }
+    for($i=0;$i -lt $sources.Count;++$i) {
+        $stem=Join-Path $app.folder ('raster\{0:D3}' -f ($i+1))
+        Invoke-Checked $Python @('-B','tests/raster.py',$sources[$i],"$stem.jpg",'8','--exiftool',$ExifTool)
+        Invoke-Checked $Python @('-B','tests/raster.py',$sources[$i],"$stem.png",'16','--exiftool',$ExifTool)
+    }
     $report="$test\metadata.json"
     $cmd=(@('--self-test',$report)+$sources | ForEach-Object {'"'+$_+'"'}) -join ' '
     $proc=Start-Process -FilePath '.\dist\HIF Assist for Canon\HIF Assist for Canon.exe' -ArgumentList $cmd -WorkingDirectory $root -WindowStyle Hidden -PassThru

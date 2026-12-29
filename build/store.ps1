@@ -11,7 +11,8 @@ param(
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot
 $release=Join-Path $root 'dist\HIF Assist for Canon'
-$inputs=@('HIF Assist for Canon.exe','PQ.Native.dll')
+$binaries=@('HIF Assist for Canon.exe','PQ.Native.dll')
+$inputs=$binaries+@('LICENSE')
 $store=Join-Path $root 'store'
 $manifest='AppxManifest.xml'
 $xml=[xml][IO.File]::ReadAllText((Join-Path $store $manifest))
@@ -50,6 +51,7 @@ if (!$tool) { throw 'Install the Windows 10 or 11 SDK with MakeAppx.exe.' }
 foreach ($file in $inputs) {
     $path=Join-Path $release $file
     if (!(Test-Path -LiteralPath $path -PathType Leaf)) { throw "Build first. Missing $path" }
+    if ($file -notin $binaries) {continue}
     $bytes=[IO.File]::ReadAllBytes($path)
     $pe=[BitConverter]::ToInt32($bytes,60)
     if ([BitConverter]::ToUInt32($bytes,$pe) -ne 0x4550 -or [BitConverter]::ToUInt16($bytes,$pe+4) -ne 0x8664) {

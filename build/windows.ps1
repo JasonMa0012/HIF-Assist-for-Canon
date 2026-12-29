@@ -29,6 +29,8 @@ $flags=@('/nologo','/optimize+','/nostdlib+','/platform:x64','/deterministic','/
 if ($Test) {
     & dotnet $csc @flags @refs /target:exe "/out:$work\check.exe" "$source\Engine.cs" "$root\tests\EngineCheck.cs"
     if ($LASTEXITCODE) {throw 'Test build failed'}
+    & dotnet $csc @flags @refs /target:exe "/out:$work\PickerCheck.exe" "$source\Views.cs" "$source\Glyphs.cs" "$source\Picker.cs" "$root\tests\PickerCheck.cs"
+    if ($LASTEXITCODE) {throw 'Dropdown test build failed'}
     Copy-Item "$out\PQ.Native.dll" $work -Force
 }
 $files=Get-ChildItem $source -Filter '*.cs' -File | Sort-Object Name | Select-Object -ExpandProperty FullName
@@ -43,5 +45,6 @@ if ($Test) {
     & dotnet $csc @flags @refs /define:TEST /target:exe "/out:$work\Integration.exe" @files "$root\tests\NativeTests.cs" "$root\tests\CapabilityTests.cs"
     if ($LASTEXITCODE) {throw 'Integration test build failed'}
 }
-Compress-Archive -LiteralPath "$out\HIF Assist for Canon.exe","$out\PQ.Native.dll" -DestinationPath "$root\dist\HIF-Assist-for-Canon.zip" -Force
+Copy-Item -LiteralPath "$root\LICENSE" -Destination $out -Force
+Compress-Archive -LiteralPath "$out\HIF Assist for Canon.exe","$out\PQ.Native.dll","$out\LICENSE" -DestinationPath "$root\dist\HIF-Assist-for-Canon.zip" -Force
 Get-ChildItem -LiteralPath "$out\HIF Assist for Canon.exe","$out\PQ.Native.dll","$root\dist\HIF-Assist-for-Canon.zip" | Select-Object Name,Length

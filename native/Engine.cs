@@ -12,7 +12,7 @@ using System.Text;
 // run on MTA threads, and previous previews never become the source of an export.
 internal sealed class Request {
     public int index, width, height, tw, th, orientation, chroma, type, mode;
-    public int lanes, provider, preset=1;
+    public int lanes, provider, preset=1, bits=10;
     public bool full, preview, output, rawOrientation;
     public string lut;
     public byte[] table;
@@ -29,8 +29,8 @@ internal sealed class Engine {
     [DllImport(Dll)] static extern int PQCurve(int mode, [Out] ushort[] dst);
     [DllImport(Dll)] static extern int PQDecode(IntPtr src, int size, int w, int h, int chroma, int mode, [Out] ushort[] dst);
     [DllImport(Dll, CharSet=CharSet.Unicode, ExactSpelling=true)] static extern int PQProvider(int index, StringBuilder name, int chars);
-    [DllImport(Dll)] static extern int PQEncodeEx(ushort[] src, int w, int h, int chroma, int mode,
-        [Out] byte[] dst, int cap, int quality, int provider);
+    [DllImport(Dll)] static extern int PQEncodeTile(ushort[] src, int w, int h, int chroma, int mode,
+        [Out] byte[] dst, int cap, int quality, int provider, int bits);
     [DllImport(Dll)] static extern void PQTransform(ushort[] raw, int tw, int th, int chroma, int full,
         int width, int height, int orientation, int x0, int y0, int type, byte[] lut, [In,Out] ushort[] rgb);
     [DllImport(Dll)] static extern void PQAnalyze(ushort[] rgb, int w, int h, int scale, int y0, int y1,
@@ -41,8 +41,13 @@ internal sealed class Engine {
         int chroma,[Out] ushort[] dst,int orientation);
 
     internal readonly int threads = Math.Max(1, Math.Min(Environment.ProcessorCount,16));
-    internal int dec, enc;
-    internal class Provider { public int id, flags; public string name; }
+    internal int dec, enc, enc8;
+    internal int Flags(int bits) => bits==8?enc8:bits==10?enc:0;
+    internal class Provider {
+        public int id, flags, flags8;
+        public string name;
+        public int Flags(int bits) => bits==8?flags8:bits==10?flags:0;
+    }
     internal class Choice { public int provider, mode, lanes; public double ms; }
     internal readonly List<Provider> providers = new List<Provider>();
     internal int[] line;
@@ -60,24 +65,26 @@ internal sealed class Engine {
     internal object Caps() {
         if (!active) active = MFStartup(0x20070,0) >= 0;
         dec = active && PQCheckLicense()==1 ? PQDecCaps() : 0;
-        enc = (dec&1) != 0 ? PQEncCaps() : 0;
+        int caps = (dec&1) != 0 ? PQEncCaps() : 0;
+        enc = caps&63;
+        enc8 = (caps>>8)&63;
         providers.Clear();
         timings.Clear();
-        for (int id=1;enc!=0 && id<=64;id++) {
+        for (int id=1;caps!=0 && id<=64;id++) {
             var title=new StringBuilder(512);
             int flags=PQProvider(id,title,title.Capacity);
             if (flags==0) break;
-            providers.Add(new Provider {id=id,flags=flags,name=title.ToString()});
+            providers.Add(new Provider {id=id,flags=flags&63,flags8=(flags>>8)&63,name=title.ToString()});
         }
         line = null;
         if ((dec & 2) != 0) {
             var ramp = new ushort[1024];
             if (PQCurve(1,ramp) == 0) line=Array.ConvertAll(ramp,x=>(int)x);
         }
-        return new { dec, enc, threads, line, providers };
+        return new { dec, enc, enc8, threads, line, providers };
     }
 
-    // Compare warm, independent 10-bit IDRs including RGB packing. Quality and
+    // Compare warm, independent IDRs including RGB packing. Quality, depth and
     // sampling stay fixed. Never include a user's photo or write a benchmark file.
     Choice Measure(Request r,int mode,int provider) {
         // Typical grid tile for an 8192 x 5464 still, also large enough to
@@ -98,7 +105,7 @@ internal sealed class Engine {
         for(int i=0;i<max;i++) {yuv[i]=new ushort[3*n]; dst[i]=new byte[8*n+65536];}
         Action<int> test=i=>{
             PQPack(src,width,height,0,0,width,height,r.chroma,yuv[i]);
-            int result=PQEncodeEx(yuv[i],width,height,r.chroma,mode,dst[i],dst[i].Length,r.preset,provider);
+            int result=PQEncodeTile(yuv[i],width,height,r.chroma,mode,dst[i],dst[i].Length,r.preset,provider,r.bits);
             Require(result>0,"encoder");
         };
         test(0);
@@ -128,8 +135,8 @@ internal sealed class Engine {
         Choice best=null;
         foreach (var provider in providers) foreach(int mode in new[]{2,1}) {
             if (r.provider!=0 && r.provider!=provider.id || r.mode!=0 && r.mode!=mode ||
-                (provider.flags&(mode==2?flag<<3:flag))==0) continue;
-            string key=String.Join("/",provider.id,mode,r.chroma,r.preset,r.lanes);
+                (provider.Flags(r.bits)&(mode==2?flag<<3:flag))==0) continue;
+            string key=String.Join("/",provider.id,mode,r.chroma,r.bits,r.preset,r.lanes);
             if(!timings.TryGetValue(key,out var result)) {
                 try { result=Measure(r,mode,provider.id); }
                 catch(InvalidDataException) { continue; }
@@ -256,7 +263,7 @@ internal sealed class Engine {
             for(int i=lane;i<parts.Length;i+=jobs) {
                 token.ThrowIfCancellationRequested();
                 PQPackOriented(output,w,h,(i%nx)*tw,(i/nx)*th,tw,th,c,yuv,r.rawOrientation?image.orientation:1);
-                int n=PQEncodeEx(yuv,tw,th,c,plan.mode,dst,dst.Length,r.preset,plan.provider);
+                int n=PQEncodeTile(yuv,tw,th,c,plan.mode,dst,dst.Length,r.preset,plan.provider,r.bits);
                 Require(n>0 && n<=dst.Length,"encode:"+n);
                 parts[i]=new byte[n];
                 Buffer.BlockCopy(dst,0,parts[i],0,n);
