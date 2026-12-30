@@ -4,11 +4,13 @@
 
 Konvertiert **HDR-PQ-HEIF**-Fotos (`.HIF`) direkt aus Canon-Kameras in SDR. Die Farben orientieren sich an der kamerainternen **HDR-Anzeigehilfe** von Canon.
 
+> **Für persönliches Lernen und Forschen.** Ab v0.1.4 erlaubt die [PolyForm Noncommercial License 1.0.0](../LICENSE) die nichtkommerzielle Nutzung, Änderung und Weitergabe gemäß ihren Bedingungen. Eine kommerzielle Nutzung erfordert eine gesonderte Genehmigung.
+
 Unter **Algorithmus** ist die Option **Optimiert** voreingestellt. Sie sorgt für feinere Abstufungen in den Schatten. **Exakt** gibt die Berechnungsergebnisse von Canon wieder. Die Einstellung gilt für Canon-Kurven in der Vorschau sowie beim Einzel- und Stapelexport.
 
 > Zum Farbvergleich die Displayhelligkeit der Kamera auf die **mittlere Stufe (Standardeinstellung)** stellen.
 
-**[Download für Windows x64 · v0.1.3](https://github.com/JasonMa0012/HIF-Assist-for-Canon/releases/download/v0.1.3/HIF-Assist-for-Canon-v0.1.3-win-x64.zip)**
+**[Download für Windows x64 · v0.1.4](https://github.com/JasonMa0012/HIF-Assist-for-Canon/releases/download/v0.1.4/HIF-Assist-for-Canon-v0.1.4-win-x64.zip)**
 
 Windows 10 (2004+) / 11 · .NET Framework 4.8+
 
@@ -24,4 +26,4 @@ Fotos bleiben auf dem PC. GPS-Daten können erhalten bleiben. Die HEIF-Optionen 
 
 Zum Erstellen aus dem Quellcode einmal [`_Init.bat`](../_Init.bat) ausführen. Danach erstellt und startet [`_Build_And_Run.bat`](../_Build_And_Run.bat) die App.
 
-Unabhängig entwickelt. Die Farbwiedergabe wurde noch nicht auf allen Kameradisplays geprüft. [Farbtests](../tests/canon.md) · [Build](BUILD.md) · [MIT](../LICENSE)
+Unabhängig entwickelt. Die Farbwiedergabe wurde noch nicht auf allen Kameradisplays geprüft. [Farbtests](../tests/canon.md) · [Build](BUILD.md) · [Entwicklerdokumentation auf Chinesisch](../MD/README.md)

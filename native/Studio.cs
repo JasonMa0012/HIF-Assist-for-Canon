@@ -9,8 +9,8 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("HIF Assist for Canon")]
 [assembly: AssemblyProduct("HIF Assist for Canon")]
-[assembly: AssemblyVersion("0.1.3.0")]
-[assembly: AssemblyInformationalVersion("0.1.3")]
+[assembly: AssemblyVersion("0.1.4.0")]
+[assembly: AssemblyInformationalVersion("0.1.4")]
 
 internal sealed partial class Studio : Form {
     const string AppName="HIF Assist for Canon";

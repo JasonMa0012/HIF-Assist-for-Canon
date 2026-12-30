@@ -4,11 +4,13 @@
 
 将佳能相机直出的 **HDR PQ HEIF** 照片（`.HIF`）转换为 SDR，色彩以佳能机内的 **「HDR 查看助手」** 为参考。
 
+> **本项目面向个人学习与研究。** 自 v0.1.4 起采用 [PolyForm Noncommercial License 1.0.0](../LICENSE)，允许按许可条款非商业使用、修改和分发。商业使用须另行取得授权。
+
 「转换设置 → 算法」中默认选择 **「已优化」**，保留佳能色彩并提升暗部精度。选择 **「准确」** 可严格复现佳能原厂计算结果。设置适用于佳能曲线的预览、单张和批量导出。
 
 > 对比颜色时，请将相机屏幕亮度设为**默认的中间值**。
 
-**[下载 Windows x64 便携版 · v0.1.3](https://github.com/JasonMa0012/HIF-Assist-for-Canon/releases/download/v0.1.3/HIF-Assist-for-Canon-v0.1.3-win-x64.zip)**
+**[下载 Windows x64 便携版 · v0.1.4](https://github.com/JasonMa0012/HIF-Assist-for-Canon/releases/download/v0.1.4/HIF-Assist-for-Canon-v0.1.4-win-x64.zip)**
 
 Windows 10 (2004+) / 11 · .NET Framework 4.8+
 
@@ -24,4 +26,4 @@ Windows 10 (2004+) / 11 · .NET Framework 4.8+
 
 从源码运行时，先双击根目录的 [`_Init.bat`](../_Init.bat) 补齐编译工具并完成首次构建。之后双击 [`_Build_And_Run.bat`](../_Build_And_Run.bat) 即可编译并启动软件。
 
-本工具由独立开发者制作，尚未逐款机型核对机身显示效果。 [色彩验证](../tests/canon.md) · [构建](BUILD.md) · [MIT](../LICENSE)
+本工具由独立开发者制作，尚未逐款机型核对机身显示效果。 [色彩验证](../tests/canon.md) · [构建](BUILD.md) · [开发文档](../MD/README.md)

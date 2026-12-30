@@ -46,6 +46,7 @@ try {
         }
     } finally { $process.Dispose() }
     Invoke-Checked 'node' @('tests/canon_test.cjs')
+    Invoke-Checked 'node' @('tests/curve_docs.cjs')
     Invoke-Checked 'node' @('tests/options_test.cjs')
     Invoke-Checked 'node' @('tests/reader_test.cjs','--fixtures',"$test\fixtures")
     Invoke-Checked $Python @('-B','tests/engine_verify.py')

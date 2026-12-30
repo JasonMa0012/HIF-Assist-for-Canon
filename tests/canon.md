@@ -1,5 +1,7 @@
 # 佳能颜色模型复验
 
+[共用计算与数据来源](../MD/曲线/佳能共用计算.md) · [Type 1](../MD/曲线/Type1.md) · [Type 2](../MD/曲线/Type2.md) · [Type 3](../MD/曲线/Type3.md) · [开发与验证](../MD/开发与验证.md)
+
 ## 算法选择
 
 「转换设置 → 算法」对 Type 1、2、3 的预览、对比、直方图和导出生效。启动及重置时默认选择「已优化」。原始 PQ 和 Windows 系统转换不走这两种算法。
@@ -34,6 +36,6 @@ Windows 版沿用相同曲线数据。构建后运行 `python tests/engine_verif
 | Type 3 | [R5 Mark II](https://cam.start.canon/zh/C017/manual/html/UG-03_Shooting-1_0390.html) 113、[R1](https://personal.canon.jp/product/camera/eos/r1/feature/drawing) 114、[PowerShot V1](https://cam.start.canon/en/C016/manual/html/UG-04_Shooting_0270.html) 115、[R50 V](https://personal.canon.jp/product/camera/eos/r50v/spec) 116 |
 | Type 3 | [C50](https://canon.jp/biz/product/camera/pro-imaging/cinema-eos/lineup/ces-camera/c50/spec/photo)、[R6 Mark III](https://personal.canon.jp/product/camera/eos/r6mk3/spec) 和 [R6 V](https://cam.start.canon/en/C023/manual/html/UG-04_Shooting_0260.html) 117、[R8 Mark II](https://cam.start.canon/en/C026/manual/html/UG-04_Shooting_0280.html) 120 |
 
-自动模式优先采用照片 MakerNote `0x404B` 的首个有效码值。缺失或超出支持范围时统一回退到 721。无法识别的机型采用 R5 Mark II 默认值。Type 3 缺少 769 档，遇到 769 优先保留峰值，自动改用 Type 1。手动模式只接受有效组合。
+桌面「按机型」模式使用用户选定的机型，默认 R5 Mark II。峰值逐张读取佳能 MakerNote `0x404B` 的两个 SHORT，第二个为 0 时取第一个，缺失或不支持时回退到 721。JS 参考函数 `Canon.select` 遇到未知机型名时采用 R5 Mark II 默认值。Type 3 缺少 769 档，遇到 769 优先保留峰值，自动改用 Type 1。手动模式只接受有效组合。
 
 除 R5 Mark II 外，另用 [libheif 问题 #219 中的 EOS-1D X Mark III 样片](https://github.com/strukturag/libheif/issues/219)验证了早期机型的文件兼容性。该图为 5472 × 3648、2 × 2 图块、10 位 4:2:2。选择相应机型后，因未读到有效峰值，采用 Type 1 和 721。高保真输出独立解码后，Y′CbCr 与编码输入逐值一致，RGB 最大差 1 个 10 位码值。这项测试未比较该机的回放画面。

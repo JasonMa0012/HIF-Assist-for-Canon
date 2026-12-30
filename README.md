@@ -4,11 +4,13 @@
 
 Convert straight-out-of-camera Canon **HDR PQ HEIF** photos (`.HIF`) to SDR using Canon’s **HDR View Assist** as the color reference.
 
+> **For personal study and research.** Starting with v0.1.4, the [PolyForm Noncommercial License 1.0.0](LICENSE) permits noncommercial use, modification and sharing under its terms. Commercial use requires separate permission.
+
 **Algorithm** defaults to **Optimized** for smoother shadow gradation. Choose **Accurate** to reproduce Canon’s calculations. The setting applies to Canon previews and exports, including batches.
 
 > To compare colors, set the camera’s screen brightness to the **default midpoint**.
 
-**[Download for Windows x64 · v0.1.3](https://github.com/JasonMa0012/HIF-Assist-for-Canon/releases/download/v0.1.3/HIF-Assist-for-Canon-v0.1.3-win-x64.zip)**
+**[Download for Windows x64 · v0.1.4](https://github.com/JasonMa0012/HIF-Assist-for-Canon/releases/download/v0.1.4/HIF-Assist-for-Canon-v0.1.4-win-x64.zip)**
 
 Windows 10 (2004+) / 11 · .NET Framework 4.8+
 
@@ -24,4 +26,4 @@ Photos stay on your PC. Exported files can include GPS data. HEIF encoding optio
 
 To build from source, run [`_Init.bat`](_Init.bat) once, then use [`_Build_And_Run.bat`](_Build_And_Run.bat) to rebuild and launch the app.
 
-Independent software. The color model has not been verified against every camera display. [Color tests](tests/canon.md) · [Build](docs/BUILD.md) · [MIT](LICENSE)
+Independent software. The color model has not been verified against every camera display. [Color tests](tests/canon.md) · [Build](docs/BUILD.md) · [Developer guide in Chinese](MD/README.md)

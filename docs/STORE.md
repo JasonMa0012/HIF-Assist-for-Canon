@@ -26,6 +26,6 @@ $identity = @{
 
 > This Windows Forms desktop app uses runFullTrust to run the x64 Win32 photo converter at the user's normal integrity level. Its native library calls Windows Media Foundation, Direct2D and the local thumbnail provider. It checks the Microsoft HEVC extension for the current user, reads user-selected photos and writes files to the selected destination. It does not request administrator privileges or upload photos.
 >
-> Install Microsoft HEVC Video Extensions and HEIF Image Extensions. Save the [synthetic HDR PQ chart](https://github.com/JasonMa0012/HIF-Assist-for-Canon/raw/v0.1.3/tests/charts/01_PQ.HIF) locally. Select the file, click Compare, move the divider, choose PNG and click Export. Check for 01_PQ_SDR.png alongside the original. HEIF output requires a compatible encoder. No sign-in to the app is needed.
+> Install Microsoft HEVC Video Extensions and HEIF Image Extensions. Save the [synthetic HDR PQ chart](https://github.com/JasonMa0012/HIF-Assist-for-Canon/raw/v0.1.4/tests/charts/01_PQ.HIF) locally. Select the file, click Compare, move the divider, choose PNG and click Export. Check for 01_PQ_SDR.png alongside the original. HEIF output requires a compatible encoder. No sign-in to the app is needed.
 
 [微软就绪清单](https://learn.microsoft.com/en-us/windows/apps/publish/store-readiness-checklist) · [商店政策](https://learn.microsoft.com/en-us/windows/apps/publish/store-policies)
