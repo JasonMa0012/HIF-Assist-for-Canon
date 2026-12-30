@@ -4,13 +4,9 @@
 
 将佳能相机直出的 **HDR PQ HEIF** 照片（`.HIF`）转换为 SDR，色彩以佳能机内的 **「HDR 查看助手」** 为参考。
 
-> **本项目面向个人学习与研究。** 自 v0.1.4 起采用 [PolyForm Noncommercial License 1.0.0](../LICENSE)，允许按许可条款非商业使用、修改和分发。商业使用须另行取得授权。
+> **禁止商用。** 本项目面向个人学习与研究，允许按 [PolyForm Noncommercial License 1.0.0](../LICENSE) 条款进行非商业使用、修改和分发。
 
-「转换设置 → 算法」中默认选择 **「已优化」**，保留佳能色彩并提升暗部精度。选择 **「准确」** 可严格复现佳能原厂计算结果。设置适用于佳能曲线的预览、单张和批量导出。
-
-> 对比颜色时，请将相机屏幕亮度设为**默认的中间值**。
-
-**[下载 Windows x64 便携版 · v0.1.4](https://github.com/JasonMa0012/HIF-Assist-for-Canon/releases/download/v0.1.4/HIF-Assist-for-Canon-v0.1.4-win-x64.zip)**
+**[前往最新发布页下载 Windows x64 便携版 ZIP](https://github.com/JasonMa0012/HIF-Assist-for-Canon/releases/latest)**
 
 Windows 10 (2004+) / 11 · .NET Framework 4.8+
 
@@ -20,9 +16,11 @@ Windows 10 (2004+) / 11 · .NET Framework 4.8+
 2. 点击「对比」，拖动分隔线查看原始 PQ 和 SDR 效果。
 3. 点击「导出」。默认输出 10 位 HEIF，也可选 8 位 HEIF、JPG 或 PNG。多张照片在点击「导出全部」后才开始转换。
 
-![「按机型」模式下的原始 PQ 与默认 SDR 转换效果对比](comparison.png)
+> 对比颜色时，请将相机屏幕亮度设为**默认的中间值**。
 
-照片只在本机处理。导出文件可能保留 GPS 信息。HEIF 编码选项取决于硬件和驱动。
+照片只在本机处理。导出文件保留原照片的 EXIF、XMP 等元数据，其中可能包含 GPS 位置信息。HEIF 编码选项取决于硬件和驱动。
+
+![「按机型」模式下的原始 PQ 与默认 SDR 转换效果对比](comparison.png)
 
 从源码运行时，先双击根目录的 [`_Init.bat`](../_Init.bat) 补齐编译工具并完成首次构建。之后双击 [`_Build_And_Run.bat`](../_Build_And_Run.bat) 即可编译并启动软件。
 

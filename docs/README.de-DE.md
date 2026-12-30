@@ -4,13 +4,9 @@
 
 Konvertiert **HDR-PQ-HEIF**-Fotos (`.HIF`) direkt aus Canon-Kameras in SDR. Die Farben orientieren sich an der kamerainternen **HDR-Anzeigehilfe** von Canon.
 
-> **Für persönliches Lernen und Forschen.** Ab v0.1.4 erlaubt die [PolyForm Noncommercial License 1.0.0](../LICENSE) die nichtkommerzielle Nutzung, Änderung und Weitergabe gemäß ihren Bedingungen. Eine kommerzielle Nutzung erfordert eine gesonderte Genehmigung.
+> **Die kommerzielle Nutzung ist untersagt.** Dieses Projekt dient dem persönlichen Lernen und Forschen. Die [PolyForm Noncommercial License 1.0.0](../LICENSE) erlaubt die Nutzung, Änderung und Weitergabe zu nichtkommerziellen Zwecken unter ihren Bedingungen.
 
-Unter **Algorithmus** ist die Option **Optimiert** voreingestellt. Sie sorgt für feinere Abstufungen in den Schatten. **Exakt** gibt die Berechnungsergebnisse von Canon wieder. Die Einstellung gilt für Canon-Kurven in der Vorschau sowie beim Einzel- und Stapelexport.
-
-> Zum Farbvergleich die Displayhelligkeit der Kamera auf die **mittlere Stufe (Standardeinstellung)** stellen.
-
-**[Download für Windows x64 · v0.1.4](https://github.com/JasonMa0012/HIF-Assist-for-Canon/releases/download/v0.1.4/HIF-Assist-for-Canon-v0.1.4-win-x64.zip)**
+**[ZIP für Windows x64 von der neuesten Release-Seite herunterladen](https://github.com/JasonMa0012/HIF-Assist-for-Canon/releases/latest)**
 
 Windows 10 (2004+) / 11 · .NET Framework 4.8+
 
@@ -20,9 +16,11 @@ ZIP vollständig entpacken und `HIF Assist for Canon.exe` öffnen. Zum Lesen von
 2. Unter **Vergleich** das PQ-Original mit der SDR-Vorschau vergleichen.
 3. Standard ist HEIF mit 10 Bit. Alternativ stehen HEIF mit 8 Bit, JPG und PNG zur Wahl. Die Stapelverarbeitung startet mit **Alle exportieren**.
 
-![Vergleich von PQ und SDR](comparison-en.png)
+> Zum Farbvergleich die Displayhelligkeit der Kamera auf die **mittlere Stufe (Standardeinstellung)** stellen.
 
-Fotos bleiben auf dem PC. GPS-Daten können erhalten bleiben. Die HEIF-Optionen hängen von Hardware und Treibern ab.
+Fotos werden lokal auf Ihrem PC verarbeitet. Beim Export bleiben die EXIF- und XMP-Metadaten des Originals erhalten. Sie können GPS-Koordinaten enthalten. Die HEIF-Optionen hängen von Hardware und Treibern ab.
+
+![Vergleich von PQ und SDR](comparison-en.png)
 
 Zum Erstellen aus dem Quellcode einmal [`_Init.bat`](../_Init.bat) ausführen. Danach erstellt und startet [`_Build_And_Run.bat`](../_Build_And_Run.bat) die App.
 

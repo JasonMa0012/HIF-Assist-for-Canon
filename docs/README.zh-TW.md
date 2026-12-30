@@ -4,13 +4,9 @@
 
 將 Canon 相機直出的 **HDR PQ HEIF** 相片（`.HIF`）轉成 SDR，色彩以 Canon 相機的 **「HDR 檢視輔助」** 為參考。
 
-> **本專案供個人學習與研究。** 自 v0.1.4 起採用 [PolyForm Noncommercial License 1.0.0](../LICENSE)，允許依授權條款進行非商業使用、修改與散布。商業使用須另行取得授權。
+> **禁止商用。** 本專案供個人學習與研究，允許依 [PolyForm Noncommercial License 1.0.0](../LICENSE) 條款進行非商業使用、修改與散布。
 
-「轉換設定 → 演算法」中預設選用 **「已最佳化」**，保留 Canon 色彩並提升暗部精度。選擇 **「準確」** 可精確重現 Canon 原廠計算結果。設定適用於 Canon 曲線的預覽、單張及批次匯出。
-
-> 比對色彩時，請將相機螢幕亮度設為**預設的中間值**。
-
-**[下載 Windows x64 可攜版 · v0.1.4](https://github.com/JasonMa0012/HIF-Assist-for-Canon/releases/download/v0.1.4/HIF-Assist-for-Canon-v0.1.4-win-x64.zip)**
+**[前往最新發行頁面下載 Windows x64 可攜版 ZIP](https://github.com/JasonMa0012/HIF-Assist-for-Canon/releases/latest)**
 
 Windows 10 (2004+) / 11 · .NET Framework 4.8+
 
@@ -20,9 +16,11 @@ Windows 10 (2004+) / 11 · .NET Framework 4.8+
 2. 按「比較」，拖動分隔線檢視原始 PQ 與 SDR 效果。
 3. 按「匯出」。預設輸出 10 位元 HEIF，也可選 8 位元 HEIF、JPG 或 PNG。多張相片會在按「全部匯出」後才開始轉換。
 
-![PQ 與 SDR 比較](comparison-en.png)
+> 比對色彩時，請將相機螢幕亮度設為**預設的中間值**。
 
-相片只在本機處理。匯出檔案可能保留 GPS 資訊。HEIF 編碼選項取決於硬體與驅動程式。
+相片只在本機處理。匯出檔案會保留原始相片的 EXIF、XMP 等中繼資料，其中可能包含 GPS 位置資訊。HEIF 編碼選項取決於硬體與驅動程式。
+
+![PQ 與 SDR 比較](comparison-en.png)
 
 從原始碼執行時，先執行 [`_Init.bat`](../_Init.bat) 安裝缺少的工具並完成首次建置。之後執行 [`_Build_And_Run.bat`](../_Build_And_Run.bat) 即可重新建置並啟動程式。
 

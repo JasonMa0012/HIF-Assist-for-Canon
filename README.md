@@ -4,13 +4,9 @@
 
 Convert straight-out-of-camera Canon **HDR PQ HEIF** photos (`.HIF`) to SDR using Canon’s **HDR View Assist** as the color reference.
 
-> **For personal study and research.** Starting with v0.1.4, the [PolyForm Noncommercial License 1.0.0](LICENSE) permits noncommercial use, modification and sharing under its terms. Commercial use requires separate permission.
+> **Commercial use is prohibited.** This project is intended for personal study and research. Noncommercial use, modification and redistribution are permitted under the [PolyForm Noncommercial License 1.0.0](LICENSE).
 
-**Algorithm** defaults to **Optimized** for smoother shadow gradation. Choose **Accurate** to reproduce Canon’s calculations. The setting applies to Canon previews and exports, including batches.
-
-> To compare colors, set the camera’s screen brightness to the **default midpoint**.
-
-**[Download for Windows x64 · v0.1.4](https://github.com/JasonMa0012/HIF-Assist-for-Canon/releases/download/v0.1.4/HIF-Assist-for-Canon-v0.1.4-win-x64.zip)**
+**[Download the Windows x64 ZIP from the latest release](https://github.com/JasonMa0012/HIF-Assist-for-Canon/releases/latest)**
 
 Windows 10 (2004+) / 11 · .NET Framework 4.8+
 
@@ -20,9 +16,11 @@ Unzip the package and open `HIF Assist for Canon.exe`. Reading HIF requires the 
 2. Use **Compare** to check the original PQ image against the SDR preview.
 3. Click **Export** to save 10-bit HEIF by default, or choose 8-bit HEIF, JPG or PNG. A batch waits until you click **Export all**.
 
-![PQ and SDR comparison](docs/comparison-en.png)
+> To compare colors, set the camera’s screen brightness to the **default midpoint**.
 
-Photos stay on your PC. Exported files can include GPS data. HEIF encoding options depend on your hardware and drivers.
+Photos are processed on your PC. Exported files retain the original photo’s EXIF and XMP metadata, which may include GPS coordinates. HEIF encoding options depend on your hardware and drivers.
+
+![PQ and SDR comparison](docs/comparison-en.png)
 
 To build from source, run [`_Init.bat`](_Init.bat) once, then use [`_Build_And_Run.bat`](_Build_And_Run.bat) to rebuild and launch the app.
 

@@ -4,13 +4,9 @@
 
 Convierte a SDR las fotos **HEIF HDR PQ** (`.HIF`) capturadas con una cámara Canon tomando como referencia los colores de la **ayuda de visualización HDR** de la cámara.
 
-> **Para el estudio y la investigación a título personal.** A partir de la versión v0.1.4, la [PolyForm Noncommercial License 1.0.0](../LICENSE) permite el uso, la modificación y la distribución sin fines comerciales según sus condiciones. El uso comercial requiere autorización adicional.
+> **Se prohíbe el uso comercial.** Este proyecto está pensado para el estudio y la investigación a título personal. La [PolyForm Noncommercial License 1.0.0](../LICENSE) permite el uso, la modificación y la distribución sin fines comerciales según sus condiciones.
 
-**Algoritmo** usa el modo **Optimizado** de forma predeterminada para mejorar la gradación de las sombras. Elige **Exacto** para reproducir los cálculos de Canon. El ajuste se aplica a las curvas Canon en la vista previa y en las exportaciones individuales y por lotes.
-
-> Para comparar colores, ajusta el brillo de la pantalla de la cámara al **nivel medio predeterminado**.
-
-**[Descargar para Windows x64 · v0.1.4](https://github.com/JasonMa0012/HIF-Assist-for-Canon/releases/download/v0.1.4/HIF-Assist-for-Canon-v0.1.4-win-x64.zip)**
+**[Descargar el ZIP para Windows x64 desde la página de la última versión](https://github.com/JasonMa0012/HIF-Assist-for-Canon/releases/latest)**
 
 Windows 10 (2004+) / 11 · .NET Framework 4.8+
 
@@ -20,9 +16,11 @@ Extrae todo el ZIP y abre `HIF Assist for Canon.exe`. La lectura de archivos HIF
 2. Usa **Comparar** para ver el original PQ junto a la vista previa SDR.
 3. El formato predeterminado es HEIF de 10 bits. También puedes elegir HEIF de 8 bits, JPG o PNG. Para lotes, pulsa **Exportar todo**.
 
-![Comparación de PQ y SDR](comparison-en.png)
+> Para comparar colores, ajusta el brillo de la pantalla de la cámara al **nivel medio predeterminado**.
 
-Las fotos se procesan en tu PC. Las exportaciones pueden conservar datos GPS. Las opciones HEIF dependen del equipo y de los controladores.
+Las fotos se procesan en tu PC. Los archivos exportados conservan los metadatos EXIF y XMP de la foto original, que pueden incluir coordenadas GPS. Las opciones HEIF dependen del equipo y de los controladores.
+
+![Comparación de PQ y SDR](comparison-en.png)
 
 Para compilar desde el código fuente, ejecuta [`_Init.bat`](../_Init.bat) una vez. Después, usa [`_Build_And_Run.bat`](../_Build_And_Run.bat) para volver a compilar y abrir la aplicación.
 
